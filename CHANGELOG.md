@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.2.1 — 2026-12-09
+
+- Search results: clicking a result selects it and shows its value in the value panel, so `↑` `↓` move through the results. A tree icon on the row, double-click or `Enter` reveals it in the tree.
+
 ## 0.2.0 — 2026-12-09
 
 - Value panel below the tree, table and search results with the full value of the selection: arrays as a table (or JSON), objects as coloured JSON, text wrapped with real line breaks, and JSON stored inside a string shown formatted. **Open** puts the whole value in an editor tab.
