@@ -39,9 +39,15 @@ export function Results() {
         // Read by VS Code's webview/context menu (package.json) and passed to the jsonScope.copy* commands.
         data-vscode-context={JSON.stringify({ webviewSection: "row", path: h.path, hasKey: h.path.length > 0, preventDefaultContextMenuItems: true })}
         onContextMenu={() => { sel.value = i; }}
-        onClick={() => { sel.value = i; reveal(h.path); }}>
+        // Click selects (the value panel shows it, arrow keys move on); the icon, double-click or Enter shows it in the tree.
+        onClick={() => { sel.value = i; }} onDblClick={() => reveal(h.path)}>
         <span class="key">{h.pathText}</span>
         <span class="value" title={h.snippet}>{h.snippet}</span>
+        {/* Out of the tab order: Enter does the same from the keyboard. */}
+        <button type="button" class="reveal" tabIndex={-1} aria-label="Show in tree" title="Show in tree (Enter)"
+          onClick={(e) => { e.stopPropagation(); reveal(h.path); }}>
+          <span class="codicon codicon-list-tree" aria-hidden="true" />
+        </button>
       </div>,
     );
   }
