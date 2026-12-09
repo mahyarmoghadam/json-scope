@@ -211,6 +211,47 @@ const tests: [string, () => Promise<void>][] = [
     p.documents.set(uri.toString(), doc); // openCustomDocument replaced the entry: put the open editor's back
     await discard(uri);
   }],
+  ["Open as Text with unsaved edits asks; Cancel opens nothing, Open Without Them keeps the edits", async () => {
+    const uri = tempFile("j.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    await p.edit(doc, ["s"], '"unsaved"');
+    await waitFor(() => isDirty(uri), "dirty");
+    const textTab = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs)
+      .some((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === uri.toString());
+    const keep = p.unsavedPrompt.ask;
+    const asked: string[] = [];
+    try {
+      p.unsavedPrompt.ask = async () => { asked.push("cancel"); return undefined; };
+      await vscode.commands.executeCommand("jsonScope.openAsText", uri);
+      assert.deepStrictEqual(asked, ["cancel"]);
+      assert.ok(!textTab(), "Cancel opens no text editor");
+      p.unsavedPrompt.ask = async () => { asked.push("without"); return "Open Without Them"; };
+      await vscode.commands.executeCommand("jsonScope.openAsText", uri);
+      await waitFor(textTab, "the text editor");
+      assert.ok(isDirty(uri), "the JSON Scope tab keeps its unsaved edits");
+      assert.strictEqual(fs.readFileSync(uri.fsPath, "utf8"), smallJson());
+    } finally {
+      p.unsavedPrompt.ask = keep;
+    }
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor"); // the text editor, beside
+    await discard(uri);
+  }],
+  ["Open as Text with unsaved edits: Save and Open writes the file first", async () => {
+    const uri = tempFile("k.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    await p.edit(doc, ["s"], '"saved"');
+    await waitFor(() => isDirty(uri), "dirty");
+    const keep = p.unsavedPrompt.ask;
+    try {
+      p.unsavedPrompt.ask = async () => "Save and Open";
+      await vscode.commands.executeCommand("jsonScope.openAsText", uri);
+    } finally {
+      p.unsavedPrompt.ask = keep;
+    }
+    assert.ok(fs.readFileSync(uri.fsPath, "utf8").includes('"s": "saved"'));
+    await waitFor(() => !isDirty(uri), "saved");
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  }],
 ];
 
 export async function run(): Promise<void> {

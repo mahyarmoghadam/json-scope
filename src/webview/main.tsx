@@ -10,6 +10,12 @@ const vscode = acquireVsCodeApi();
 setHost((m) => vscode.postMessage(m)); // before the worker loads, so the error view's "Open as Text" works
 render(<App />, document.body.appendChild(document.createElement("div")));
 
+// Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z in a text box undo the typing only: stopped before VS Code's webview key handler
+// (on window) can turn them into an undo of the document. The browser's own undo still runs (no preventDefault).
+document.addEventListener("keydown", (e) => {
+  if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key) && (e.target as Element).matches?.("input, textarea")) e.stopPropagation();
+}, true);
+
 // The webview CSP only allows blob: workers, so load the bundled worker source into a Blob.
 fetch(document.body.dataset.worker!)
   .then((r) => {

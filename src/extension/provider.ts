@@ -13,9 +13,27 @@ const TOO_LARGE = 500 * MB;
 /** Files already offered for JSON Scope (or opened as text from it): not asked again this session. */
 export const asked = new Set<string>();
 
+/** What Open as Text asks when JSON Scope has unsaved edits of the file (replaceable in tests). */
+export const unsavedPrompt = {
+  ask: (): Thenable<string | undefined> => vscode.window.showWarningMessage(
+    "JSON Scope has unsaved edits. Save them first?", { modal: true }, "Save and Open", "Open Without Them",
+  ),
+};
+
+const isDirty = (uri: vscode.Uri) => vscode.window.tabGroups.all.flatMap((g) => g.tabs)
+  .some((t) => t.isDirty && t.input instanceof vscode.TabInputCustom && t.input.uri.toString() === uri.toString());
+
+/** Opens the file in the text editor. The text there is the file on disk, so unsaved JSON Scope edits are asked about first. */
 export async function openAsText(uri: vscode.Uri, line?: number, column?: number): Promise<void> {
+  let beside = false;
+  if (isDirty(uri)) {
+    const choice = await unsavedPrompt.ask();
+    if (choice === "Save and Open") await vscode.workspace.save(uri);
+    else if (choice === "Open Without Them") beside = true; // in its own group: the JSON Scope tab and its edits stay open
+    else return;
+  }
   asked.add(uri.toString()); // before the text tab opens, or the large-file prompt would offer JSON Scope again
-  await vscode.commands.executeCommand("vscode.openWith", uri, "default");
+  await vscode.commands.executeCommand("vscode.openWith", uri, "default", beside ? vscode.ViewColumn.Beside : undefined);
   const editor = vscode.window.visibleTextEditors.find((e) => e.document.uri.toString() === uri.toString());
   if (!editor || line === undefined) return;
   const pos = new vscode.Position(Math.max(0, line - 1), Math.max(0, (column ?? 1) - 1));
@@ -30,6 +48,8 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
   readonly panels = new Map<vscode.WebviewPanel, JsonScopeDocument>();
   /** Open documents by URI string (read by the integration tests). */
   readonly documents = new Map<string, JsonScopeDocument>();
+  /** For the integration tests. */
+  readonly unsavedPrompt = unsavedPrompt;
   /** Per panel, set once its file has loaded (read by the integration tests via the activate() return value). */
   readonly stats = new Map<vscode.WebviewPanel, Stats>();
   active: vscode.WebviewPanel | undefined;
