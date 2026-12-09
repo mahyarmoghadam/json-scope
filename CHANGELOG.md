@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.2 — 2026-12-09
+
+- Tables (main and in the value panel) colour values by type, like the tree, stripe alternate rows, and mark the row under the mouse with an accent bar.
+- The value panel's editor colours JSON as you type. Plain text, and values over 200,000 characters, stay uncoloured.
+
 ## 0.2.1 — 2026-12-09
 
 - Search results: clicking a result selects it and shows its value in the value panel, so `↑` `↓` move through the results. A tree icon on the row, double-click or `Enter` reveals it in the tree.
