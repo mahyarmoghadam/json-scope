@@ -17,21 +17,25 @@ function FilterInput({ col }: { col: string }) {
   );
 }
 
-/** In-cell editor (main table and value panel table): Enter saves to the file, Escape cancels; focus returns to the table. */
+/** In-cell editor (main table and value panel table): Enter applies, Ctrl+S applies and saves the file, Escape cancels; focus returns to the table. */
 export function CellEditor({ e }: { e: PanelEdit }) {
   const ref = useRef<HTMLInputElement>(null);
   useEffect(() => { ref.current?.focus(); if (e.error === null) ref.current?.select(); }, [e.error]);
-  const done = (k: KeyboardEvent, save: boolean) => {
+  const done = (k: KeyboardEvent, save: boolean, thenSave = false) => {
     k.preventDefault();
     k.stopPropagation();
     (ref.current?.closest(".trow, .value-table") as HTMLElement | null)?.focus();
-    if (save) saveEdit(); else panelEdit.value = null;
+    if (save) saveEdit(thenSave); else panelEdit.value = null;
   };
   return (
     <input ref={ref} type="text" class="cell-edit" spellcheck={false} value={e.text} readOnly={e.saving}
       aria-label={e.mode === "string" ? "Edit text" : "Edit JSON"} aria-invalid={e.error !== null} title={e.error ?? undefined}
       onInput={(x) => { panelEdit.value = { ...e, text: x.currentTarget.value, error: null }; }}
-      onKeyDown={(k) => { if (k.key === "Enter") done(k, true); else if (k.key === "Escape") done(k, false); }}
+      onKeyDown={(k) => {
+        if (k.key === "Enter") done(k, true);
+        else if (k.key === "Escape") done(k, false);
+        else if ((k.ctrlKey || k.metaKey) && k.key.toLowerCase() === "s") done(k, true, true);
+      }}
       onDblClick={(x) => x.stopPropagation()} />
   );
 }

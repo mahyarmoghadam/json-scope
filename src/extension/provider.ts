@@ -219,6 +219,9 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
           this.post({ t: "editError", message: err instanceof Error ? err.message : String(err) }, panel);
         }
         return;
+      case "save":
+        await vscode.workspace.save(uri);
+        return;
       case "openAsText":
         return openAsText(uri, lineOrNone(m.line), lineOrNone(m.column));
       case "stats":

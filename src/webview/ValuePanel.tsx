@@ -66,7 +66,7 @@ function MiniTable({ t, path, editing }: { t: PanelTable; path: Seg[]; editing: 
 const COLOUR_MAX = 200_000;
 
 /**
- * The value being edited: Ctrl+Enter saves, Escape cancels. JSON is coloured by a highlighted copy drawn behind the
+ * The value being edited: Ctrl+Enter applies, Ctrl+S applies and saves the file, Escape cancels. JSON is coloured by a highlighted copy drawn behind the
  * textarea, whose own text is transparent; the copy follows the textarea's scrolling.
  */
 function Editor({ e }: { e: PanelEdit }) {
@@ -79,6 +79,7 @@ function Editor({ e }: { e: PanelEdit }) {
   useLayoutEffect(sync, [tokens]); // typing can scroll the textarea without a scroll event reaching us first
   const onKeyDown = (k: KeyboardEvent) => {
     if (k.key === "Enter" && (k.ctrlKey || k.metaKey)) { k.preventDefault(); saveEdit(); }
+    else if ((k.ctrlKey || k.metaKey) && k.key.toLowerCase() === "s") { k.preventDefault(); k.stopPropagation(); saveEdit(true); }
     else if (k.key === "Escape") { k.preventDefault(); panelEdit.value = null; }
   };
   return (
@@ -102,7 +103,7 @@ function Editor({ e }: { e: PanelEdit }) {
 
 /**
  * The full value of the selection in the tree, table or results: arrays as a table (or JSON), objects as coloured JSON,
- * the rest as wrapped text. "Open" puts all of it in an editor tab; "Edit" changes it in the file.
+ * the rest as wrapped text. "Open" puts all of it in an editor tab; "Edit" changes it (Ctrl+S saves the file).
  */
 export function ValuePanel() {
   // An edit inside a table cell is shown there; the panel keeps showing the value.
@@ -144,11 +145,11 @@ export function ValuePanel() {
         <div class="value-head">
           <span class="title">Editing</span>
           <span class="meta" title={formatJsonPath(editing.path)}>
-            {formatJsonPath(editing.path)} · {editing.mode === "string" ? "text" : "JSON"} · Ctrl+Enter saves to the file
+            {formatJsonPath(editing.path)} · {editing.mode === "string" ? "text" : "JSON"} · Ctrl+Enter applies · Ctrl+S saves the file
           </span>
           <span class="actions">
-            <button type="button" class="primary" disabled={editing.saving} onClick={saveEdit}>
-              <span class="codicon codicon-save" aria-hidden="true" /> {editing.saving ? "Saving…" : "Save"}
+            <button type="button" class="primary" disabled={editing.saving} onClick={() => saveEdit()}>
+              <span class="codicon codicon-save" aria-hidden="true" /> {editing.saving ? "Applying…" : "Apply"}
             </button>
             <button type="button" disabled={editing.saving} onClick={() => { panelEdit.value = null; }}>Cancel</button>
           </span>
@@ -174,7 +175,7 @@ export function ValuePanel() {
               <span class="codicon codicon-table" aria-hidden="true" /> <span class="btn-label">Open as Table</span>
             </button>
           )}
-          <button type="button" disabled={!target || !s} title="Change this value in the file"
+          <button type="button" disabled={!target || !s} title="Change this value"
             onClick={() => target && startEdit(target)}>
             <span class="codicon codicon-edit" aria-hidden="true" /> <span class="btn-label">Edit</span>
           </button>

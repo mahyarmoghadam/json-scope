@@ -106,8 +106,14 @@ function onEditValue(path: Seg[], s: Shown | null): void {
   panelEdit.value = editOf(path, s, inline ? { ...c, col: c.col! } : null);
 }
 
-/** Check the edited text and ask the host to write it into the file; the host answers "edited" or "editError". */
-export function saveEdit(): void {
+/** Set when Ctrl+S applied the open edit: the file is saved once the host has applied it. */
+let saveAfter = false;
+
+/**
+ * Check the edited text and ask the host to apply it to the document (Ctrl+S then writes the file); the host answers
+ * "edited" or "editError". `thenSave`: Ctrl+S pressed in the editor, so save the file once the edit is applied.
+ */
+export function saveEdit(thenSave = false): void {
   const e = panelEdit.peek();
   if (!e || e.saving) return;
   const error = e.mode === "json" ? jsonError(e.text) : null;
@@ -118,6 +124,7 @@ export function saveEdit(): void {
   }
   const json = e.mode === "string" ? JSON.stringify(e.text) : e.embedded ? JSON.stringify(minifyJson(e.text)) : e.text;
   panelEdit.value = { ...e, saving: true, error: null };
+  saveAfter = thenSave;
   toHost({ t: "edit", path: e.path, json });
 }
 
@@ -151,6 +158,13 @@ export function fail(reason: string): void {
 
 export function onHost(m: ToWebview): void {
   if (m.t === "file") {
+    // Not the first load: Revert File. The view starts over, like a freshly opened file.
+    if (stats.peek()) {
+      batch(() => {
+        panelEdit.value = null; hits.value = null; table.value = null; view.value = "tree"; error.value = null;
+        rowCache.value = new Map(); selected.value = 0; version.value++;
+      });
+    }
     kind.value = m.kind;
     defaultView = m.defaultView;
     const bytes = m.bytes.slice().buffer; // the host's Uint8Array may be a view: give the worker its own buffer
@@ -159,9 +173,14 @@ export function onHost(m: ToWebview): void {
   else if (m.t === "error") fail(m.message);
   else if (m.t === "copyRow") toWorker({ ...m, t: "copy" });
   else if (m.t === "edited") {
-    panelEdit.value = null;
-    toWorker({ t: "edit", path: m.path, json: m.json });
+    // An undo/redo leaves an open editor (and what is typed in it) alone; an applied edit closes it.
+    if (!m.undo) {
+      panelEdit.value = null;
+      if (saveAfter) { saveAfter = false; toHost({ t: "save" }); }
+    }
+    toWorker({ t: "edit", path: m.path, json: m.json, line: m.line });
   } else if (m.t === "editError") {
+    saveAfter = false;
     const e = panelEdit.peek();
     if (e) panelEdit.value = { ...e, saving: false, error: m.message };
     if (e?.cell) showNote(m.message);

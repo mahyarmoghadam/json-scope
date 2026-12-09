@@ -35,4 +35,5 @@ export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultV
 export type CopyWhat = "path" | "jspath" | "value" | "key";
 /** A tree row by index; or a value by path (search result), optionally a table cell's column of the element there. */
 export type CopyTarget = { index: number } | { path: Seg[]; col?: string };
-export type FromWebview = { t: "ready" } | { t: "copy"; text: string } | { t: "openText"; text: string; json: boolean } | { t: "edit"; path: Seg[]; json: string } | { t: "openAsText"; line?: number; column?: number } | { t: "stats"; stats: Stats } | { t: "warn"; message: string };
+export type FromWebview = { t: "ready" } | { t: "copy"; text: string } | { t: "openText"; text: string; json: boolean } | { t: "edit"; path: Seg[]; json: string } | { t: "openAsText"; line?: number; column?: number } | { t: "stats"; stats: Stats } | { t: "warn"; message: string }
+  | { t: "save" }; // Ctrl+S in an open editor, after its edit was applied
