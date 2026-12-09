@@ -1,5 +1,5 @@
 import { visit } from "jsonc-parser";
-import { parseDocument, parseText } from "../core/parse";
+import { invalidLine, parseDocument, parseText } from "../core/parse";
 import { MAX_ROWS, TreeModel } from "../core/tree";
 import { formatJsPath, formatJsonPath } from "../core/path";
 import { search } from "../core/search";
@@ -137,7 +137,14 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         break;
       }
       case "edit": {
-        const v = parseText(m.json), key = m.path[m.path.length - 1];
+        let v: unknown;
+        try {
+          v = parseText(m.json);
+        } catch (e) {
+          if (m.line === undefined || !lineKeys || m.path.length !== 1) throw e;
+          v = invalidLine(m.line, m.json, (e as Error).message);
+        }
+        const key = m.path[m.path.length - 1];
         let focus = -1;
         if (!m.path.length) { root = v; tree = new TreeModel(root, { lineKeys }); }
         else {

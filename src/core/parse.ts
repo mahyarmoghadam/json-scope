@@ -6,6 +6,13 @@ const BIG_INT_HINT = /[:\[,]\s*-?\d{16,}/;
 /** Every InvalidLine parseDocument creates: identifies them by identity, so a JSON object of the same shape stays an object. */
 export const invalidLines = new WeakSet<object>();
 
+/** A JSONL line that is not valid JSON (`line`: 1-based in the file), registered in `invalidLines`. */
+export function invalidLine(line: number, raw: string, error: string): InvalidLine {
+  const bad: InvalidLine = { invalid: true, line, raw, error };
+  invalidLines.add(bad);
+  return bad;
+}
+
 export function parseText(text: string): unknown {
   if (!BIG_INT_HINT.test(text)) return JSON.parse(text);
   return JSON.parse(text, (_k, v, ctx) =>
@@ -60,8 +67,7 @@ export function parseDocument(bytes: Uint8Array, kind: JsonKind): ParseResult {
     try {
       v = parseText(raw);
     } catch (e) {
-      const bad: InvalidLine = { invalid: true, line: i + 1, raw, error: (e as Error).message };
-      invalidLines.add(bad);
+      const bad = invalidLine(i + 1, raw, (e as Error).message);
       badCount++;
       stats.nodes++;
       root.push(bad);

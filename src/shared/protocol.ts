@@ -11,7 +11,8 @@ export type ToWorker =
   | ({ t: "copy"; what: CopyWhat } & CopyTarget)
   | ({ t: "value"; req: number; edit?: true } & CopyTarget) // for the value panel; `edit`: up to EDIT_MAX chars, not PANEL_MAX
   | ({ t: "open" } & CopyTarget) // the whole value, in an editor tab
-  | { t: "edit"; path: Seg[]; json: string } // the file now has `json` at `path`: update the tree
+  // The file now has `json` at `path`: update the tree. `line`: a whole JSONL line (1-based), which may be invalid (an undo).
+  | { t: "edit"; path: Seg[]; json: string; line?: number }
   | { t: "table"; path: Seg[] } // [] = root
   | { t: "tableRows"; req: number; start: number; end: number; sort: { col: string; dir: 1 | -1 } | null; filters: Record<string, string> };
 export type FromWorker =

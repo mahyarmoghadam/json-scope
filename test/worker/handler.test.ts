@@ -78,6 +78,17 @@ test("edit fixes an invalid JSONL line", () => {
   expect(send({ t: "value", req: 2, index: 1 })[0]).toMatchObject({ shown: { type: "object", text: '{\n  "a": 2\n}' } });
 });
 
+test("edit with line restores an invalid JSONL line", () => {
+  const { send } = setup('{"a":1}\n{oops\n', "jsonl");
+  send({ t: "edit", path: [1], json: '{"a":2}' });
+  // Undoing the fix: the old line text comes back with its file line number.
+  const out = send({ t: "edit", path: [1], json: "{oops", line: 2 });
+  expect(out.some((m) => m.t === "warn")).toBe(false);
+  const rows = (send({ t: "rows", req: 1, start: 0, end: 10 })[0] as Extract<FromWorker, { t: "rows" }>).rows;
+  expect(rows[1]).toMatchObject({ type: "invalid", key: 2 });
+  expect(rows[1].preview).toContain("{oops");
+});
+
 test("a value too long for the panel comes whole for editing", () => {
   const items = Array.from({ length: 2000 }, (_, i) => ({ id: i, name: "x".repeat(60) })); // ~190,000 chars, like a big row
   const { send } = setup(JSON.stringify({ row: { items } }));
