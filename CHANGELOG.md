@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0 — 2026-12-09
+
+- Edits work like in any editor: applying an edit marks the tab as unsaved (●), and `Ctrl+S` writes it to the file. Only the changed values are written; formatting, line endings and the BOM stay as they were.
+- Undo and redo (`Ctrl+Z` / `Ctrl+Y`, or the Edit menu) step through your edits, also past a save. Undo puts back the exact text that was there.
+- **Revert File** drops unsaved edits, and unsaved edits survive closing and reopening VS Code (hot exit). **Save As** works.
+- The value panel's **Save** button is now **Apply**. `Ctrl+S` in an open editor applies the edit and saves the file.
+- **Open as Text** asks whether to save unsaved edits first.
+- Saving asks before overwriting a file that changed on disk since JSON Scope read it.
+
 ## 0.3.0 — 2026-12-09
 
 - The tree draws an indent guide for each level and puts a colon after each key, so deep nesting is easier to follow.
