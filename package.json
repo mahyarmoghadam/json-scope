@@ -3,7 +3,7 @@
   "displayName": "JSON Scope - Fast JSON & JSONL Viewer",
   "description": "Open large JSON and JSONL files in a fast tree and table view with search and JSONPath.",
   "version": "0.1.0",
-  "publisher": "mahyarmoghadam",
+  "publisher": "mahyar-moghadam",
   "license": "MIT",
   "private": true,
   "icon": "media/icon.png",
