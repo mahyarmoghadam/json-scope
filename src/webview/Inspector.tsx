@@ -33,7 +33,7 @@ export function Inspector() {
         {BUTTONS.map((b) => (
           <button key={b.what} type="button" aria-label={b.label} title={b.label} disabled={b.what === "key" && row?.key === null}
             onClick={() => toWorker({ t: "copy", index: selected.peek(), what: b.what })}>
-            <span class={`codicon codicon-${b.icon}`} aria-hidden="true" /> {b.label}
+            <span class={`codicon codicon-${b.icon}`} aria-hidden="true" /> <span class="btn-label">{b.label}</span>
           </button>
         ))}
       </span>

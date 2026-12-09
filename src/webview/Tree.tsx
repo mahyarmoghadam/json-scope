@@ -15,7 +15,7 @@ function treeRow(row: Row, sel: boolean, pos?: number, size?: number) {
       key={row.index} role="treeitem" data-index={row.index} tabIndex={sel ? 0 : -1} class="row"
       aria-level={row.depth + 1} aria-selected={sel} aria-expanded={row.childCount > 0 ? row.expanded : undefined}
       aria-posinset={pos} aria-setsize={size}
-      style={{ paddingLeft: `${row.depth * INDENT}px` }}
+      style={{ paddingLeft: `${row.depth * INDENT}px`, "--depth": row.depth }}
       // Read by VS Code's webview/context menu (package.json) and passed to the jsonScope.copy* commands.
       data-vscode-context={JSON.stringify({ webviewSection: "row", index: row.index, hasKey: row.key !== null, preventDefaultContextMenuItems: true })}
       onContextMenu={() => select(row.index)}

@@ -2,7 +2,7 @@ import { batch, effect, signal, untracked } from "@preact/signals";
 import { jsonError, minifyJson } from "../core/edit";
 import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueType } from "../core/types";
 import type { CopyTarget, FromWebview, FromWorker, ToWebview, ToWorker } from "../shared/protocol";
-import type { Sort } from "./query";
+import { matchPattern, type Sort } from "./query";
 
 export interface Crumb { index: number; row: Row }
 
@@ -36,6 +36,8 @@ export const queryError = signal<string | null>(null);
 export const searching = signal(false);
 /** Selected search result; kept while the tree is shown, so going back to the results keeps it. */
 export const resultSel = signal(0);
+/** What the last search or regex query matched with, to highlight it in the results. */
+export const hitPattern = signal<RegExp | null>(null);
 
 export interface TableRow { cells: string[]; types: (ValueType | "")[]; source: number }
 /** The table on screen: the array's path and its columns. */
@@ -245,7 +247,7 @@ export function showNote(text: string): void {
 export function runQuery(q: string): void {
   if (!q) return clearQuery();
   queryReq = ++nextReq;
-  batch(() => { view.value = "results"; searching.value = true; });
+  batch(() => { view.value = "results"; searching.value = true; hitPattern.value = matchPattern(queryMode.peek(), q); });
   toWorker({ t: "query", req: queryReq, mode: queryMode.peek(), q });
 }
 

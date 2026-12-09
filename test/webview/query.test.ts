@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { Hit } from "../../src/core/types";
-import { ariaSort, clampWidth, countText, debounce, invalidLineError, jsonTokens, nextSort, panelMeta, statsText } from "../../src/webview/query";
+import { ariaSort, clampWidth, countText, debounce, invalidLineError, jsonTokens, matchParts, matchPattern, nextSort, panelMeta, statsText } from "../../src/webview/query";
 
 const items = (n: number) => Array.from({ length: n }, () => ({}) as Hit);
 
@@ -78,4 +78,14 @@ test("jsonTokens colours keys, strings, numbers and literals, and keeps all text
     ["key", '"a:b"'], ["t-string", '"x \\" 1"'], ["key", '"n"'], ["t-number", "-1.5e3"], ["key", '"t"'], ["t-boolean", "true"], ["t-boolean", "null"],
   ]);
   expect(jsonTokens('"cut mid str').map((t) => t.text).join("")).toBe('"cut mid str');
+});
+
+test("matchParts highlights search and regex matches", () => {
+  const parts = (mode: string, q: string, s: string) => matchParts(s, matchPattern(mode, q)).map((p) => (p.hit ? `[${p.text}]` : p.text)).join("");
+  expect(parts("search", "na", '"Name: Nana"')).toBe('"[Na]me: [Na][na]"');
+  expect(parts("search", "a.b", "a.b axb")).toBe("[a.b] axb"); // search text is literal
+  expect(parts("regex", "a.b", "a.b axb")).toBe("[a.b] [axb]");
+  expect(parts("regex", "x*", "axb")).toBe("a[x]b"); // empty matches are skipped
+  expect(parts("regex", "(", "a(b")).toBe("a(b"); // bad pattern: no highlight
+  expect(parts("jsonpath", "$..a", "a")).toBe("a");
 });

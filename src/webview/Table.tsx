@@ -11,7 +11,8 @@ function FilterInput({ col }: { col: string }) {
   const apply = useMemo(() => debounce((v: string) => { tableFilters.value = { ...tableFilters.peek(), [col]: v }; }, 250), [col]);
   useEffect(() => apply.cancel, [apply]);
   return (
-    <input type="text" class="filter" placeholder="filter: text, =x, !=x, >n, <=n" aria-label={`Filter ${col}`}
+    <input type="text" class="filter" placeholder="Filter…" aria-label={`Filter ${col}`}
+      title="Contains text, or =x, !=x, >n, >=n, <n, <=n"
       onInput={(e) => apply(e.currentTarget.value)} />
   );
 }

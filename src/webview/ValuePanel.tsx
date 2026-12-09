@@ -171,20 +171,20 @@ export function ValuePanel() {
           {s?.table && s.table.total > 0 && (
             <button type="button" title="Show the whole array in the Table view, with sorting and filters"
               onClick={() => toWorker({ t: "table", path: pv!.path })}>
-              <span class="codicon codicon-table" aria-hidden="true" /> Open as Table
+              <span class="codicon codicon-table" aria-hidden="true" /> <span class="btn-label">Open as Table</span>
             </button>
           )}
           <button type="button" disabled={!target || !s} title="Change this value in the file"
             onClick={() => target && startEdit(target)}>
-            <span class="codicon codicon-edit" aria-hidden="true" /> Edit
+            <span class="codicon codicon-edit" aria-hidden="true" /> <span class="btn-label">Edit</span>
           </button>
           <button type="button" disabled={!target || !s} title="Copy the whole value"
             onClick={() => target && toWorker({ t: "copy", what: "value", ...target })}>
-            <span class="codicon codicon-copy" aria-hidden="true" /> Copy
+            <span class="codicon codicon-copy" aria-hidden="true" /> <span class="btn-label">Copy</span>
           </button>
           <button type="button" disabled={!target || !s} title="Open the whole value in an editor tab"
             onClick={() => target && toWorker({ t: "open", ...target })}>
-            <span class="codicon codicon-go-to-file" aria-hidden="true" /> Open
+            <span class="codicon codicon-go-to-file" aria-hidden="true" /> <span class="btn-label">Open</span>
           </button>
           <button type="button" aria-label="Close value panel" title="Close value panel" onClick={() => { panelOpen.value = false; }}>
             <span class="codicon codicon-close" aria-hidden="true" />

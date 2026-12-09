@@ -1,14 +1,17 @@
 import { useEffect } from "preact/hooks";
 import type { HitList } from "../core/types";
-import { countText } from "./query";
-import { hits, resultSel as sel, reveal, searching } from "./state";
+import { countText, matchParts } from "./query";
+import { hitPattern, hits, resultSel as sel, reveal, searching } from "./state";
+
+const marked = (text: string, re: RegExp | null) =>
+  matchParts(text, re).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : p.text));
 import { useViewport } from "./viewport";
 import { keyAction, moveIndex, ROW_H } from "./virtual";
 
 let shown: HitList | null = null;
 
 export function Results() {
-  const list = hits.value, items = list?.items ?? [];
+  const list = hits.value, items = list?.items ?? [], re = hitPattern.value;
   const cur = Math.min(sel.value, Math.max(0, items.length - 1));
   const { ref, focusPending, onScroll, start, end, page } = useViewport(items.length, cur);
 
@@ -41,8 +44,8 @@ export function Results() {
         onContextMenu={() => { sel.value = i; }}
         // Click selects (the value panel shows it, arrow keys move on); the icon, double-click or Enter shows it in the tree.
         onClick={() => { sel.value = i; }} onDblClick={() => reveal(h.path)}>
-        <span class="key">{h.pathText}</span>
-        <span class="value" title={h.snippet}>{h.snippet}</span>
+        <span class="key">{marked(h.pathText, re)}</span>
+        <span class="value" title={h.snippet}>{marked(h.snippet, re)}</span>
         {/* Out of the tab order: Enter does the same from the keyboard. */}
         <button type="button" class="reveal" tabIndex={-1} aria-label="Show in tree" title="Show in tree (Enter)"
           onClick={(e) => { e.stopPropagation(); reveal(h.path); }}>
@@ -54,7 +57,7 @@ export function Results() {
 
   return (
     <section class="results">
-      <p class="count-text" aria-live="polite">{searching.value ? "Searching…" : list ? countText(list) : ""}</p>
+      <p class="count-text" aria-live="polite">{searching.value ? <><span class="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" /> Searching…</> : list ? countText(list) : ""}</p>
       <div ref={ref} class="list" role="listbox" aria-label="Matches" tabIndex={cur >= start && cur < end ? -1 : 0}
         onScroll={onScroll} onKeyDown={onKeyDown}>
         <div class="spacer" style={{ height: `${items.length * ROW_H}px` }}>

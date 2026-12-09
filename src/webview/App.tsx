@@ -30,7 +30,7 @@ export function App() {
   if (tooLarge.value !== null) return <ErrorView tooLarge={tooLarge.value} />;
   if (fatal.value !== null) return <ErrorView fatal={fatal.value} />;
   if (error.value) return <ErrorView error={error.value} />;
-  if (!stats.value) return <p class="loading" aria-live="polite">Loading…</p>;
+  if (!stats.value) return <p class="loading" aria-live="polite"><span class="codicon codicon-loading codicon-modifier-spin" aria-hidden="true" /> Loading…</p>;
   const pending = confirmDeep.value, v = view.value, tree = v === "tree";
   return (
     <div class="app">

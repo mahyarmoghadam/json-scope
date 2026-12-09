@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { debounce, statsText } from "./query";
 import { clearQuery, focusQuery, hits, LARGE_BYTES, note, panelOpen, queryError, queryMode, runQuery, showTable, stats, tableTarget, view, type QueryMode } from "./state";
 
@@ -10,6 +10,7 @@ const MODES: { mode: QueryMode; label: string; placeholder: string }[] = [
 
 export function Toolbar() {
   const [text, setText] = useState("");
+  const input = useRef<HTMLInputElement>(null);
   const later = useMemo(() => debounce(runQuery, 250), []);
   const mode = queryMode.value, m = MODES.find((x) => x.mode === mode)!, err = queryError.value, v = view.value, s = stats.value, h = hits.value;
   const canTable = tableTarget() !== null;
@@ -40,6 +41,12 @@ export function Toolbar() {
       view.value = "tree";
     }
   };
+  const clear = () => {
+    later.cancel();
+    setText("");
+    clearQuery();
+    input.current?.focus();
+  };
   const onMode = (next: QueryMode) => {
     queryMode.value = next;
     later.cancel();
@@ -69,9 +76,15 @@ export function Toolbar() {
       </select>
       <div class="query">
         <label class="sr-only" for="query">{m.label}</label>
-        <input id="query" type="text" spellcheck={false} autocomplete="off" value={text} placeholder={onEnterOnly && mode !== "jsonpath" ? "Press Enter to search" : m.placeholder}
+        <span class="codicon codicon-search" aria-hidden="true" />
+        <input ref={input} id="query" type="text" spellcheck={false} autocomplete="off" value={text} placeholder={onEnterOnly && mode !== "jsonpath" ? "Press Enter to search" : m.placeholder}
           aria-invalid={err !== null} aria-describedby={err !== null ? "query-error" : undefined}
           onInput={(e) => onInput(e.currentTarget.value)} onKeyDown={onKeyDown} />
+        {text && (
+          <button type="button" class="clear" aria-label="Clear query" title="Clear (Escape)" onClick={clear}>
+            <span class="codicon codicon-close" aria-hidden="true" />
+          </button>
+        )}
         {err !== null && <div id="query-error" class="query-error" role="alert">{err}</div>}
       </div>
       {/* Always mounted: a live region added together with its text is often not announced. */}
@@ -79,7 +92,7 @@ export function Toolbar() {
       <div class="seg">
         <button type="button" aria-pressed={panelOpen.value} title="Show the full selected value below"
           onClick={() => { panelOpen.value = !panelOpen.peek(); }}>
-          <span class="codicon codicon-layout-panel" aria-hidden="true" /> Value
+          <span class="codicon codicon-layout-panel" aria-hidden="true" /> <span class="btn-label">Value</span>
         </button>
       </div>
       {s && <span class="stats">{statsText(s)}</span>}

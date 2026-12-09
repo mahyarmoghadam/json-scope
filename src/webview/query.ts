@@ -10,6 +10,26 @@ export function countText(h: HitList): string {
 
 export const statsText = (s: Stats): string => `${(s.bytes / MB).toFixed(1)} MB · ${fmt(s.nodes)} nodes · ${Math.round(s.parseMs)} ms`;
 
+/** The pattern a search or regex query matched with (case-insensitive, as in core/search); JSONPath has none. */
+export function matchPattern(mode: string, q: string): RegExp | null {
+  if (!q || mode === "jsonpath") return null;
+  try { return new RegExp(mode === "regex" ? q : q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"); } catch { return null; }
+}
+
+/** `text` split into plain and matched parts, for highlighting; empty matches are skipped. */
+export function matchParts(text: string, re: RegExp | null): { text: string; hit: boolean }[] {
+  const out: { text: string; hit: boolean }[] = [];
+  let at = 0;
+  if (re) for (const m of text.matchAll(re)) {
+    if (!m[0]) continue;
+    if (m.index! > at) out.push({ text: text.slice(at, m.index), hit: false });
+    out.push({ text: m[0], hit: true });
+    at = m.index! + m[0].length;
+  }
+  if (at < text.length) out.push({ text: text.slice(at), hit: false });
+  return out;
+}
+
 const plural = (n: number, one: string) => `${fmt(n)} ${n === 1 ? one : `${one}s`}`;
 
 /** Value panel header, e.g. "string · JSON · 2,481 chars", "array · 1,200 items · first 100 rows". */
