@@ -30,7 +30,8 @@ export type FromWorker =
   | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; types: (ValueType | "")[][]; sourceIndex: number[] };
 // host <-> webview
 export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table" } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
-  | { t: "edited"; path: Seg[]; json: string } | { t: "editError"; message: string };
+  // `undo`: from undo/redo, so an editor open in the webview stays open. `line`: a whole JSONL line (see ToWorker edit).
+  | { t: "edited"; path: Seg[]; json: string; undo?: true; line?: number } | { t: "editError"; message: string };
 export type CopyWhat = "path" | "jspath" | "value" | "key";
 /** A tree row by index; or a value by path (search result), optionally a table cell's column of the element there. */
 export type CopyTarget = { index: number } | { path: Seg[]; col?: string };

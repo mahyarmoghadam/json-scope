@@ -1,4 +1,6 @@
 import * as assert from "node:assert";
+import * as fs from "node:fs";
+import * as os from "node:os";
 import * as path from "node:path";
 import * as vscode from "vscode";
 
@@ -11,6 +13,48 @@ async function activeViewType(): Promise<string | undefined> {
     await new Promise((r) => setTimeout(r, 100));
   }
   return undefined;
+}
+
+async function waitFor(cond: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  for (let i = 0; i < 80; i++) { if (await cond()) return; await new Promise((r) => setTimeout(r, 100)); }
+  assert.fail(`timed out waiting for ${what}`);
+}
+
+/** A fresh copy of `content` in a temp folder (tests write to it). */
+function tempFile(name: string, content: string | Uint8Array): vscode.Uri {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "json-scope-")), name);
+  fs.writeFileSync(file, content);
+  return vscode.Uri.file(file);
+}
+
+const smallJson = () => fs.readFileSync(path.join(fixtures, "small.json"), "utf8");
+const tabOf = (uri: vscode.Uri) => vscode.window.tabGroups.all.flatMap((g) => g.tabs)
+  .find((t) => t.input instanceof vscode.TabInputCustom && t.input.uri.toString() === uri.toString());
+const isDirty = (uri: vscode.Uri) => tabOf(uri)?.isDirty === true;
+const token = () => new vscode.CancellationTokenSource().token;
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function provider(): Promise<any> {
+  return vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.activate();
+}
+
+/** Opens `uri` in JSON Scope (alone) and waits until the webview has loaded it; returns the provider and the document. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function openDoc(uri: vscode.Uri): Promise<{ p: any; doc: any }> {
+  const p = await provider();
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  await vscode.commands.executeCommand("vscode.openWith", uri, "jsonScope.viewer");
+  await waitFor(() => p.stats.size > 0, "the file to load");
+  const doc = p.documents.get(uri.toString());
+  assert.ok(doc, "no JSON Scope document for the file");
+  return { p, doc };
+}
+
+/** Drops unsaved edits so closing the editor does not ask. */
+async function discard(uri: vscode.Uri): Promise<void> {
+  if (isDirty(uri)) await vscode.commands.executeCommand("workbench.action.files.revert");
+  await waitFor(() => !isDirty(uri), "revert");
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }
 
 const tests: [string, () => Promise<void>][] = [
@@ -46,6 +90,126 @@ const tests: [string, () => Promise<void>][] = [
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
     await vscode.commands.executeCommand("vscode.open", vscode.Uri.file(path.join(fixtures, "small.jsonl")));
     assert.strictEqual(await activeViewType(), "jsonScope.lines");
+  }],
+  ["edit marks dirty, undo/redo, save writes; undo past save", async () => {
+    const uri = tempFile("a.json", smallJson()), original = smallJson();
+    const { p, doc } = await openDoc(uri);
+    await p.edit(doc, ["s"], '"changed"');
+    await waitFor(() => isDirty(uri), "an edit to make the tab dirty");
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => !isDirty(uri), "undo to clean");
+    assert.strictEqual(doc.text, original);
+    await vscode.commands.executeCommand("redo");
+    await waitFor(() => isDirty(uri), "redo to dirty");
+    await vscode.workspace.save(uri);
+    await waitFor(() => !isDirty(uri), "save");
+    assert.strictEqual(fs.readFileSync(uri.fsPath, "utf8"), original.replace('"s": "ok"', '"s": "changed"'));
+    // Undo past the save: dirty again, and saving writes the old value back.
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => isDirty(uri), "undo past save");
+    await vscode.workspace.save(uri);
+    await waitFor(() => !isDirty(uri), "second save");
+    assert.strictEqual(fs.readFileSync(uri.fsPath, "utf8"), original);
+    await discard(uri);
+  }],
+  ["revert drops edits and leaves the file alone", async () => {
+    const uri = tempFile("b.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    await p.edit(doc, ["s"], '"changed"');
+    await vscode.commands.executeCommand("workbench.action.files.revert");
+    await waitFor(() => !isDirty(uri), "revert");
+    assert.strictEqual(fs.readFileSync(uri.fsPath, "utf8"), smallJson());
+    assert.ok(doc.text === null || doc.text === smallJson());
+    await discard(uri);
+  }],
+  ["save as writes the edit to the new file only", async () => {
+    const uri = tempFile("c.json", smallJson()), dest = tempFile("c-copy.json", "");
+    const { p, doc } = await openDoc(uri);
+    await p.edit(doc, ["s"], '"copy"');
+    await p.saveCustomDocumentAs(doc, dest, token());
+    assert.ok(fs.readFileSync(dest.fsPath, "utf8").includes('"s": "copy"'));
+    assert.strictEqual(fs.readFileSync(uri.fsPath, "utf8"), smallJson());
+    await discard(uri);
+  }],
+  ["bom-crlf round trip: edit, undo, save leaves the bytes identical", async () => {
+    const bytes = new TextEncoder().encode("\ufeff" + smallJson().replace(/\n/g, "\r\n"));
+    const uri = tempFile("d.json", bytes);
+    const { p, doc } = await openDoc(uri);
+    await p.edit(doc, ["s"], '"x"');
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => !isDirty(uri), "undo");
+    await p.saveCustomDocument(doc, token()); // directly: VS Code may skip saving a clean tab
+    assert.deepStrictEqual(new Uint8Array(fs.readFileSync(uri.fsPath)), bytes);
+    await discard(uri);
+  }],
+  ["two quick edits both apply, in order", async () => {
+    const uri = tempFile("e.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    await Promise.all([p.edit(doc, ["s"], '"1"'), p.edit(doc, ["result", "items", 0, "name"], '"A"')]);
+    const v = JSON.parse(doc.text);
+    assert.strictEqual(v.s, "1");
+    assert.strictEqual(v.result.items[0].name, "A");
+    await discard(uri);
+  }],
+  ["edit of a missing path is refused", async () => {
+    const uri = tempFile("f.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    await assert.rejects(p.edit(doc, ["nope"], "1"), /That value is no longer in the file\. Was it changed outside JSON Scope\?/);
+    assert.ok(!isDirty(uri));
+    await discard(uri);
+  }],
+  ["save after an external change asks, and No keeps the file", async () => {
+    const uri = tempFile("g.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    await p.edit(doc, ["s"], '"mine"');
+    const external = smallJson().replace('"s": "ok"', '"s": "theirs"');
+    fs.writeFileSync(uri.fsPath, external);
+    const later = new Date(Date.now() + 5000);
+    fs.utimesSync(uri.fsPath, later, later); // a different mtime even on coarse file systems
+    let asked = false;
+    const keep = p.confirmOverwrite;
+    p.confirmOverwrite = async () => { asked = true; return false; };
+    try {
+      await assert.rejects(p.saveCustomDocument(doc, token()));
+    } finally {
+      p.confirmOverwrite = keep;
+    }
+    assert.ok(asked, "the user was asked before overwriting");
+    assert.strictEqual(fs.readFileSync(uri.fsPath, "utf8"), external);
+    await discard(uri);
+  }],
+  ["JSONL in jsonScope.lines: fixing an invalid line marks dirty, undo restores it, save writes", async () => {
+    const original = fs.readFileSync(path.join(fixtures, "small.jsonl"), "utf8");
+    const uri = tempFile("h.jsonl", original);
+    const p = await provider();
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await vscode.commands.executeCommand("vscode.open", uri);
+    assert.strictEqual(await activeViewType(), "jsonScope.lines");
+    await waitFor(() => p.stats.size > 0, "the file to load");
+    const doc = p.documents.get(uri.toString());
+    await p.edit(doc, [2], '{"id": 3, "event": "fixed"}');
+    await waitFor(() => isDirty(uri), "an edit to make the tab dirty");
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => !isDirty(uri), "undo to clean");
+    assert.strictEqual(doc.text, original);
+    await vscode.commands.executeCommand("redo");
+    await waitFor(() => isDirty(uri), "redo");
+    await vscode.workspace.save(uri);
+    await waitFor(() => !isDirty(uri), "save");
+    assert.strictEqual(fs.readFileSync(uri.fsPath, "utf8"), original.replace('{"id": 3, "event": oops}', '{"id":3,"event":"fixed"}'));
+    await discard(uri);
+  }],
+  ["backup, then opening from the backup restores the unsaved edits", async () => {
+    const uri = tempFile("i.json", "﻿" + smallJson()), dest = tempFile("i.backup", "");
+    const { p, doc } = await openDoc(uri);
+    await p.edit(doc, ["s"], '"unsaved"');
+    const backup = await p.backupCustomDocument(doc, { destination: dest }, token());
+    const restored = await p.openCustomDocument(uri, { backupId: backup.id, untitledDocumentData: undefined }, token());
+    assert.strictEqual(restored.text, doc.text);
+    assert.strictEqual(restored.bom, true);
+    assert.strictEqual(fs.readFileSync(uri.fsPath, "utf8"), "﻿" + smallJson()); // the file itself is untouched
+    p.documents.set(uri.toString(), doc); // openCustomDocument replaced the entry: put the open editor's back
+    await discard(uri);
   }],
 ];
 

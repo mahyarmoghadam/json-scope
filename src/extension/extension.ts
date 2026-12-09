@@ -50,8 +50,8 @@ export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvi
 
   context.subscriptions.push(
     status,
-    vscode.window.registerCustomEditorProvider("jsonScope.lines", provider, options),
-    vscode.window.registerCustomEditorProvider("jsonScope.viewer", provider, options),
+    vscode.window.registerCustomEditorProvider("jsonScope.lines", provider.for("jsonScope.lines"), options),
+    vscode.window.registerCustomEditorProvider("jsonScope.viewer", provider.for("jsonScope.viewer"), options),
     vscode.commands.registerCommand("jsonScope.openWith", openWith),
     vscode.commands.registerCommand("jsonScope.openFile", async () => {
       const [uri] = (await vscode.window.showOpenDialog({
@@ -61,7 +61,7 @@ export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvi
       if (uri) await openWith(uri);
     }),
     vscode.commands.registerCommand("jsonScope.openAsText", async (uri?: vscode.Uri) => {
-      const target = uri instanceof vscode.Uri ? uri : provider.active && provider.panels.get(provider.active);
+      const target = uri instanceof vscode.Uri ? uri : provider.active && provider.panels.get(provider.active)?.uri;
       if (target) await openAsText(target);
     }),
     ...(["path", "jspath", "key", "value"] as const).map((what) =>

@@ -1,7 +1,10 @@
 import * as vscode from "vscode";
-import { applyEdit, editAt, jsonError } from "../core/edit";
-import type { Stats } from "../core/types";
+import { applyRecord, makeEdit, type EditRecord } from "../core/document";
+import { jsonError } from "../core/edit";
+import { formatJsonPath } from "../core/path";
+import type { Seg, Stats } from "../core/types";
 import type { FromWebview, ToWebview } from "../shared/protocol";
+import { JsonScopeDocument, kindOf } from "./document";
 import { getHtml } from "./html";
 
 export const MB = 1024 * 1024;
@@ -20,39 +23,142 @@ export async function openAsText(uri: vscode.Uri, line?: number, column?: number
   editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
 }
 
-const kindOf = (uri: vscode.Uri) => (/\.(jsonl|ndjson|jsonlines)$/i.test(uri.path) ? "jsonl" : "json");
 const isPath = (p: unknown): p is (string | number)[] =>
   Array.isArray(p) && p.every((s) => typeof s === "string" || (Number.isInteger(s) && s >= 0));
 
-/** Writes `json` at `path` into the file as it is on disk now, changing only that value's text. */
-async function writeValue(uri: vscode.Uri, path: (string | number)[], json: string): Promise<void> {
-  const err = jsonError(json);
-  if (err) throw new Error(`Not valid JSON: ${err}`);
-  const bytes = await vscode.workspace.fs.readFile(uri);
-  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
-  const text = new TextDecoder("utf-8").decode(bytes); // drops the BOM; put back below
-  const e = editAt(text, kindOf(uri), path, json);
-  if (!e) throw new Error("That value is no longer in the file. Was it changed outside JSON Scope?");
-  await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode((bom ? "\ufeff" : "") + applyEdit(text, e)));
-}
-
-export class JsonScopeEditorProvider implements vscode.CustomReadonlyEditorProvider {
-  readonly panels = new Map<vscode.WebviewPanel, vscode.Uri>();
+export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<JsonScopeDocument> {
+  readonly panels = new Map<vscode.WebviewPanel, JsonScopeDocument>();
+  /** Open documents by URI string (read by the integration tests). */
+  readonly documents = new Map<string, JsonScopeDocument>();
   /** Per panel, set once its file has loaded (read by the integration tests via the activate() return value). */
   readonly stats = new Map<vscode.WebviewPanel, Stats>();
   active: vscode.WebviewPanel | undefined;
 
+  private readonly changed = new vscode.EventEmitter<vscode.CustomDocumentEditEvent<JsonScopeDocument>>();
+  readonly onDidChangeCustomDocument = this.changed.event;
+  /** Per document, the edit in progress: edits run one after another, in the order they arrived. */
+  private readonly queue = new Map<JsonScopeDocument, Promise<unknown>>();
+
+  /** Asked before Save overwrites a file that changed on disk since JSON Scope read it (replaceable in tests). */
+  confirmOverwrite = async (uri: vscode.Uri): Promise<boolean> =>
+    (await vscode.window.showWarningMessage(
+      `${vscode.workspace.asRelativePath(uri)} changed on disk since JSON Scope read it. Overwrite it?`, { modal: true }, "Overwrite",
+    )) === "Overwrite";
+
   constructor(private readonly extensionUri: vscode.Uri, private readonly status: vscode.StatusBarItem) {}
 
-  openCustomDocument(uri: vscode.Uri): vscode.CustomDocument {
-    return { uri, dispose() {} };
+  async openCustomDocument(uri: vscode.Uri, context: vscode.CustomDocumentOpenContext): Promise<JsonScopeDocument> {
+    const doc = await JsonScopeDocument.create(uri, context.backupId);
+    this.documents.set(uri.toString(), doc);
+    return doc;
   }
 
-  resolveCustomEditor(doc: vscode.CustomDocument, panel: vscode.WebviewPanel): void {
+  /**
+   * Puts `json` at `path` in the document's text (not on disk: Save writes it) and records the edit for undo/redo.
+   * Throws with a message for the user when `json` is invalid or nothing is at `path`.
+   */
+  edit(doc: JsonScopeDocument, path: Seg[], json: string): Promise<void> {
+    const run = async () => {
+      const err = jsonError(json);
+      if (err) throw new Error(`Not valid JSON: ${err}`);
+      const r = makeEdit(await doc.ensureText(), doc.kind, path, json);
+      if (!r) throw new Error("That value is no longer in the file. Was it changed outside JSON Scope?");
+      doc.text = applyRecord(doc.text!, r, "redo");
+      this.changed.fire({
+        document: doc, label: `Edit ${formatJsonPath(path)}`,
+        undo: () => this.step(doc, r, "undo"), redo: () => this.step(doc, r, "redo"),
+      });
+      this.postTo(doc, { t: "edited", path, json, line: r.line });
+    };
+    const done = (this.queue.get(doc) ?? Promise.resolve()).then(run);
+    this.queue.set(doc, done.catch(() => undefined));
+    return done;
+  }
+
+  /** Undo or redo `r`, then show the value now at its path. Refused if the text there is no longer what `r` expects. */
+  private async step(doc: JsonScopeDocument, r: EditRecord, dir: "undo" | "redo"): Promise<void> {
+    const text = await doc.ensureText(), [from, to] = dir === "undo" ? [r.newText, r.oldText] : [r.oldText, r.newText];
+    if (!text.startsWith(from, r.offset)) {
+      void vscode.window.showWarningMessage(`JSON Scope: can't ${dir} "Edit ${formatJsonPath(r.path)}": that part of the file has changed.`);
+      return;
+    }
+    doc.text = applyRecord(text, r, dir);
+    this.postTo(doc, { t: "edited", path: r.path, json: to, undo: true, line: r.line });
+  }
+
+  async saveCustomDocument(doc: JsonScopeDocument): Promise<void> {
+    if (doc.text === null) return;
+    if (doc.mtime !== 0 && (await vscode.workspace.fs.stat(doc.uri)).mtime !== doc.mtime && !(await this.confirmOverwrite(doc.uri))) {
+      throw new vscode.CancellationError();
+    }
+    await doc.write(doc.uri);
+    doc.mtime = (await vscode.workspace.fs.stat(doc.uri)).mtime;
+  }
+
+  async saveCustomDocumentAs(doc: JsonScopeDocument, destination: vscode.Uri): Promise<void> {
+    await doc.write(destination);
+  }
+
+  async revertCustomDocument(doc: JsonScopeDocument): Promise<void> {
+    doc.forget();
+    const panel = this.panelOf(doc);
+    if (panel) await this.load(panel, doc);
+  }
+
+  async backupCustomDocument(doc: JsonScopeDocument, context: vscode.CustomDocumentBackupContext): Promise<vscode.CustomDocumentBackup> {
+    await doc.write(context.destination);
+    return { id: context.destination.toString(), delete: () => { vscode.workspace.fs.delete(context.destination).then(undefined, () => undefined); } };
+  }
+
+  /**
+   * This provider as registered for one view type. VS Code subscribes each registration to onDidChangeCustomDocument
+   * and rejects edits of documents it did not open, so each registration only hears about its own documents.
+   */
+  for(viewType: string): vscode.CustomEditorProvider<JsonScopeDocument> {
+    const onDidChangeCustomDocument: vscode.Event<vscode.CustomDocumentEditEvent<JsonScopeDocument>> = (listener, thisArgs, disposables) =>
+      this.changed.event((e) => { if (e.document.viewType === viewType) listener.call(thisArgs, e); }, undefined, disposables);
+    return {
+      onDidChangeCustomDocument,
+      openCustomDocument: async (uri, context) => Object.assign(await this.openCustomDocument(uri, context), { viewType }),
+      resolveCustomEditor: (doc, panel) => this.resolveCustomEditor(doc, panel),
+      saveCustomDocument: (doc) => this.saveCustomDocument(doc),
+      saveCustomDocumentAs: (doc, destination) => this.saveCustomDocumentAs(doc, destination),
+      revertCustomDocument: (doc) => this.revertCustomDocument(doc),
+      backupCustomDocument: (doc, context) => this.backupCustomDocument(doc, context),
+    };
+  }
+
+  private panelOf(doc: JsonScopeDocument): vscode.WebviewPanel | undefined {
+    for (const [panel, d] of this.panels) if (d === doc) return panel;
+    return undefined;
+  }
+
+  private postTo(doc: JsonScopeDocument, message: ToWebview): void {
+    const panel = this.panelOf(doc);
+    if (panel) this.post(message, panel);
+  }
+
+  /** Sends the document's content (unsaved edits included) to the webview, or why it cannot be shown. */
+  private async load(panel: vscode.WebviewPanel, doc: JsonScopeDocument): Promise<void> {
+    let bytes: Uint8Array;
+    try {
+      const size = doc.text === null ? (await vscode.workspace.fs.stat(doc.uri)).size : doc.text.length;
+      if (size > TOO_LARGE) return this.post({ t: "tooLarge", bytes: size }, panel);
+      bytes = await doc.bytes();
+    } catch (err) {
+      return this.post({ t: "error", message: err instanceof Error ? err.message : String(err) }, panel);
+    }
+    const defaultView = vscode.workspace.getConfiguration("jsonScope").get<"auto" | "tree" | "table">("defaultView", "auto");
+    // readFile returns a Node Buffer; postMessage would serialize it via Buffer.toJSON as a JSON array of numbers
+    // (seconds per MB, and the webview gets no bytes). A plain Uint8Array view of the same memory is sent as binary.
+    this.post({ t: "file", bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), kind: doc.kind, defaultView }, panel);
+  }
+
+  resolveCustomEditor(doc: JsonScopeDocument, panel: vscode.WebviewPanel): void {
     const { uri } = doc;
     panel.webview.options = { enableScripts: true, localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, "dist")] };
     panel.webview.html = getHtml(panel.webview, this.extensionUri);
-    this.panels.set(panel, uri);
+    this.panels.set(panel, doc);
     if (panel.active) this.active = panel;
     panel.onDidChangeViewState(() => {
       if (panel.active) this.active = panel;
@@ -61,17 +167,22 @@ export class JsonScopeEditorProvider implements vscode.CustomReadonlyEditorProvi
     });
     panel.onDidDispose(() => {
       this.panels.delete(panel);
+      this.documents.delete(uri.toString()); // one editor per document
       this.stats.delete(panel);
       if (this.active === panel) this.active = undefined;
       this.updateStatus();
     });
     panel.webview.onDidReceiveMessage((m: FromWebview) =>
-      this.onMessage(panel, uri, m).catch((err) => vscode.window.showErrorMessage(`JSON Scope: ${err instanceof Error ? err.message : String(err)}`)),
+      this.onMessage(panel, doc, m).catch((err) => vscode.window.showErrorMessage(`JSON Scope: ${err instanceof Error ? err.message : String(err)}`)),
     );
   }
 
   post(message: ToWebview, panel = this.active): void {
-    void panel?.webview.postMessage(message);
+    try {
+      void panel?.webview.postMessage(message);
+    } catch {
+      // The tab closed while this was on its way (e.g. a revert as the editor closes): nothing to show it in.
+    }
   }
 
   updateStatus(): void {
@@ -82,25 +193,13 @@ export class JsonScopeEditorProvider implements vscode.CustomReadonlyEditorProvi
   }
 
   // Webview messages are untrusted: unknown `t` falls through the switch, each case checks its fields.
-  private async onMessage(panel: vscode.WebviewPanel, uri: vscode.Uri, m: FromWebview): Promise<void> {
+  private async onMessage(panel: vscode.WebviewPanel, doc: JsonScopeDocument, m: FromWebview): Promise<void> {
+    const { uri } = doc;
     if (typeof m !== "object" || m === null) return;
     const lineOrNone = (n: unknown) => (Number.isInteger(n) && (n as number) >= 1 ? (n as number) : undefined);
     switch (m.t) {
-      case "ready": {
-        let size: number, bytes: Uint8Array;
-        try {
-          ({ size } = await vscode.workspace.fs.stat(uri));
-          if (size > TOO_LARGE) return this.post({ t: "tooLarge", bytes: size }, panel);
-          bytes = await vscode.workspace.fs.readFile(uri);
-        } catch (err) {
-          return this.post({ t: "error", message: err instanceof Error ? err.message : String(err) }, panel);
-        }
-        const kind = kindOf(uri);
-        const defaultView = vscode.workspace.getConfiguration("jsonScope").get<"auto" | "tree" | "table">("defaultView", "auto");
-        // readFile returns a Node Buffer; postMessage would serialize it via Buffer.toJSON as a JSON array of numbers
-        // (seconds per MB, and the webview gets no bytes). A plain Uint8Array view of the same memory is sent as binary.
-        return this.post({ t: "file", bytes: new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength), kind, defaultView }, panel);
-      }
+      case "ready":
+        return this.load(panel, doc);
       case "copy":
         if (typeof m.text !== "string") return;
         await vscode.env.clipboard.writeText(m.text);
@@ -115,11 +214,11 @@ export class JsonScopeEditorProvider implements vscode.CustomReadonlyEditorProvi
       case "edit":
         if (!isPath(m.path) || typeof m.json !== "string") return;
         try {
-          await writeValue(uri, m.path, m.json);
+          await this.edit(doc, m.path, m.json); // posts "edited"
         } catch (err) {
-          return this.post({ t: "editError", message: err instanceof Error ? err.message : String(err) }, panel);
+          this.post({ t: "editError", message: err instanceof Error ? err.message : String(err) }, panel);
         }
-        return this.post({ t: "edited", path: m.path, json: m.json }, panel);
+        return;
       case "openAsText":
         return openAsText(uri, lineOrNone(m.line), lineOrNone(m.column));
       case "stats":
