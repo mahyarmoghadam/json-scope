@@ -1,6 +1,7 @@
 import { batch, effect, signal, untracked } from "@preact/signals";
-import type { ExplainedError, HitList, JsonKind, Row, Seg, Stats } from "../core/types";
-import type { FromWebview, FromWorker, ToWebview, ToWorker } from "../shared/protocol";
+import { jsonError, minifyJson } from "../core/edit";
+import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats } from "../core/types";
+import type { CopyTarget, FromWebview, FromWorker, ToWebview, ToWorker } from "../shared/protocol";
 import type { Sort } from "./query";
 
 export interface Crumb { index: number; row: Row }
@@ -33,6 +34,8 @@ export const hits = signal<HitList | null>(null);
 export const queryError = signal<string | null>(null);
 /** A query is running; `hits` still holds the previous answer. */
 export const searching = signal(false);
+/** Selected search result; kept while the tree is shown, so going back to the results keeps it. */
+export const resultSel = signal(0);
 
 export interface TableRow { cells: string[]; source: number }
 /** The table on screen: the array's path and its columns. */
@@ -42,13 +45,86 @@ export const tableCount = signal(0);
 export const tableCache = signal(new Map<number, TableRow>());
 export const tableSort = signal<Sort>(null);
 export const tableFilters = signal<Record<string, string>>({});
+/** Selected table row (index into the filtered rows) and the column last clicked in it; null = the whole element. */
+export const tableSel = signal(0);
+export const tableCol = signal<string | null>(null);
+
+export const panelOpen = signal(true);
+/** What the value panel shows and where it is: undefined until the first answer, null when there is no value. */
+export const panelValue = signal<{ path: Seg[]; shown: Shown } | null | undefined>(undefined);
+/** How the panel shows arrays; the user's last choice sticks. */
+export const panelMode = signal<"table" | "json">("table");
+
+/**
+ * The value being edited in the panel: its path (fixed when editing starts, so moving the selection does not retarget it)
+ * and the text. "string": the text is the string itself; "json": the text is JSON (`embedded`: saved back as a string).
+ */
+export interface PanelEdit {
+  path: Seg[]; text: string; mode: "string" | "json"; embedded: boolean; saving: boolean; error: string | null;
+  /**
+   * Edited in place in a table cell instead of in the value panel's editor: the main table's (`row`: filtered row index)
+   * or the value panel's (`row`: array index).
+   */
+  cell: EditCell<string> | null;
+}
+export interface EditCell<C = string | null> { row: number; col: C; in: "table" | "panel" }
+export const panelEdit = signal<PanelEdit | null>(null);
+
+/** An edit of value `s` at `path`; null (with a note) when it cannot be edited here. */
+export function editOf(path: Seg[], s: Shown, cell: PanelEdit["cell"] = null): PanelEdit | null {
+  if (s.truncated) { showNote("Too long to edit here (over 2,000,000 characters): use JSON Scope: Open as Text"); return null; }
+  return { path, text: s.text, mode: s.type === "string" && !s.embedded ? "string" : "json", embedded: s.embedded, saving: false, error: null, cell };
+}
+
+let editReq = 0, editCell: EditCell | null = null;
+/**
+ * Edit the value at `target`, which the worker first sends whole (the panel and the cells hold clipped text).
+ * With `cell`, a one-line value is edited in that table cell; anything else in the value panel's editor.
+ */
+export function startEdit(target: CopyTarget, cell: EditCell | null = null): void {
+  editReq = ++nextReq;
+  editCell = cell;
+  toWorker({ t: "value", req: editReq, edit: true, ...target });
+}
+
+/** Edit column `col` (null: the whole element) of filtered table row `row`. */
+export function startCellEdit(row: number, col: string | null): void {
+  const t = table.peek(), r = tableCache.peek().get(row);
+  if (!t || !r) return;
+  batch(() => { tableSel.value = row; tableCol.value = col; });
+  const path = t.path.concat(r.source);
+  startEdit(col === null ? { path } : { path, col }, { row, col, in: "table" });
+}
+
+function onEditValue(path: Seg[], s: Shown | null): void {
+  const c = editCell;
+  if (!s) return showNote(c?.col ? `This row has no "${c.col}" to edit` : "Nothing to edit here");
+  const inline = c !== null && c.col !== null && !s.text.includes("\n");
+  if (!inline) panelOpen.value = true;
+  panelEdit.value = editOf(path, s, inline ? { ...c, col: c.col! } : null);
+}
+
+/** Check the edited text and ask the host to write it into the file; the host answers "edited" or "editError". */
+export function saveEdit(): void {
+  const e = panelEdit.peek();
+  if (!e || e.saving) return;
+  const error = e.mode === "json" ? jsonError(e.text) : null;
+  if (error) {
+    panelEdit.value = { ...e, error: `Not valid JSON: ${error}` };
+    if (e.cell) showNote(`Not valid JSON: ${error}`);
+    return;
+  }
+  const json = e.mode === "string" ? JSON.stringify(e.text) : e.embedded ? JSON.stringify(minifyJson(e.text)) : e.text;
+  panelEdit.value = { ...e, saving: true, error: null };
+  toHost({ t: "edit", path: e.path, json });
+}
 
 /** Over this, deep expand asks first and search runs on Enter only. */
 export const LARGE_BYTES = 100 * 1024 * 1024;
 
 let worker: Worker | null = null;
 let host: (m: FromWebview) => void = () => {};
-let nextReq = 0, windowReq = 0, queryReq = 0, tableReq = 0;
+let nextReq = 0, windowReq = 0, queryReq = 0, tableReq = 0, valueReq = 0;
 let defaultView: "auto" | "tree" | "table" = "auto";
 const pending = new Map<number, (rows: Row[]) => void>();
 
@@ -80,6 +156,14 @@ export function onHost(m: ToWebview): void {
   } else if (m.t === "tooLarge") tooLarge.value = m.bytes;
   else if (m.t === "error") fail(m.message);
   else if (m.t === "copyRow") toWorker({ ...m, t: "copy" });
+  else if (m.t === "edited") {
+    panelEdit.value = null;
+    toWorker({ t: "edit", path: m.path, json: m.json });
+  } else if (m.t === "editError") {
+    const e = panelEdit.peek();
+    if (e) panelEdit.value = { ...e, saving: false, error: m.message };
+    if (e?.cell) showNote(m.message);
+  }
   else if (m.t === "command") {
     if (m.name === "tree") view.value = "tree";
     else if (m.name === "table") showTable();
@@ -114,6 +198,11 @@ function onWorker(m: FromWorker): void {
       });
     case "warn": return toHost({ t: "warn", message: m.message });
     case "copyText": return toHost({ t: "copy", text: m.text });
+    case "openText": return toHost(m);
+    case "value":
+      if (m.req === valueReq) panelValue.value = m.shown && { path: m.path, shown: m.shown };
+      else if (m.req === editReq) onEditValue(m.path, m.shown);
+      return;
     case "results":
       if (m.req === queryReq) batch(() => { hits.value = m.hits; queryError.value = null; searching.value = false; });
       return;
@@ -132,6 +221,8 @@ function onWorker(m: FromWorker): void {
         tableCache.value = new Map();
         tableSort.value = null;
         tableFilters.value = {};
+        tableSel.value = 0;
+        tableCol.value = null;
         view.value = "table";
       });
     case "tableRows":
@@ -144,7 +235,7 @@ function onWorker(m: FromWorker): void {
 }
 
 let noteTimer: ReturnType<typeof setTimeout> | undefined;
-function showNote(text: string): void {
+export function showNote(text: string): void {
   note.value = text;
   clearTimeout(noteTimer);
   noteTimer = setTimeout(() => { note.value = null; }, 4000);
@@ -203,6 +294,27 @@ export function showTable(): void {
 export function requestTableWindow(start: number, end: number): void {
   tableReq = ++nextReq;
   toWorker({ t: "tableRows", req: tableReq, start, end, sort: tableSort.peek(), filters: tableFilters.peek() });
+}
+
+/** The value the panel follows: the selected tree row, table cell (or row) or search result. Reactive. */
+export function valueTarget(): CopyTarget | null {
+  switch (view.value) {
+    case "tree": return total.value ? { index: selected.value } : null;
+    case "results": {
+      const items = hits.value?.items ?? [], h = items[Math.min(resultSel.value, items.length - 1)];
+      return h ? { path: h.path } : null;
+    }
+    case "table": {
+      const t = table.value, r = tableCache.value.get(Math.min(tableSel.value, tableCount.value - 1)), col = tableCol.value;
+      return t && r ? (col === null ? { path: t.path.concat(r.source) } : { path: t.path.concat(r.source), col }) : null;
+    }
+  }
+}
+
+/** Ask for the value the panel shows; replies to older requests are ignored. */
+export function requestValue(target: CopyTarget): void {
+  valueReq = ++nextReq;
+  toWorker({ t: "value", req: valueReq, ...target });
 }
 
 /** Ask for the rows of the visible window; replies to older window requests are ignored. */

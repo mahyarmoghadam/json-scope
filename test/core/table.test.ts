@@ -45,9 +45,9 @@ test("isTabular", () => {
   expect(isTabular([])).toBe(false); expect(isTabular([1, 2])).toBe(false);
   expect(isTabular([1, { a: 1 }])).toBe(true); expect(isTabular({ a: 1 })).toBe(false);
 });
-test("cellText truncates to 200", () => {
-  const t = cellText("x".repeat(300));
-  expect(t).toHaveLength(200); expect(t.endsWith("…")).toBe(true);
+test("cellText truncates to 1000", () => {
+  const t = cellText("x".repeat(1500));
+  expect(t).toHaveLength(1000); expect(t.endsWith("…")).toBe(true);
 });
 test("200k rows", () => {
   const arr = Array.from({ length: 200_000 }, (_, i) => ({ i }));

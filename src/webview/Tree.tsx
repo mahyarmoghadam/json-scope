@@ -28,7 +28,7 @@ function treeRow(row: Row, sel: boolean, pos?: number, size?: number) {
         : <span class="twisty" aria-hidden="true" />}
       {row.key !== null && <span class="key">{row.key}</span>}
       {container && <span class="count">{row.type === "array" ? `[${row.childCount}]` : `{${row.childCount}}`}</span>}
-      {row.preview && <span class={`value t-${row.type}`}>{row.preview}</span>}
+      {row.preview && <span class={`value t-${row.type}`} title={row.preview}>{row.preview}</span>}
     </div>
   );
 }

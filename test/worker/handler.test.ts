@@ -38,6 +38,57 @@ test("copy by path (search results) and by path + column (table cells)", () => {
   expect(send({ t: "copy", path: ["s"], col: "value", what: "value" })[0]).toEqual({ t: "copyText", text: "x" });
 });
 
+test("value (panel) and open (editor tab)", () => {
+  const { send } = setup(JSON.stringify({ s: "a\nb", o: { k: [1] }, j: '{"x":1}' }));
+  expect(send({ t: "value", req: 7, index: 0 })[0]).toMatchObject({ t: "value", req: 7, path: ["s"], shown: { type: "string", text: "a\nb", length: 3, embedded: false } });
+  expect(send({ t: "value", req: 8, path: ["o"] })[0]).toMatchObject({ req: 8, shown: { type: "object", text: '{\n  "k": [\n    1\n  ]\n}' } });
+  expect(send({ t: "value", req: 9, path: ["o"], col: "nope" })).toEqual([{ t: "value", req: 9, path: ["o", "nope"], shown: null }]);
+  expect(send({ t: "open", index: 0 })).toEqual([{ t: "openText", text: "a\nb", json: false }]);
+  expect(send({ t: "open", path: ["j"] })).toEqual([{ t: "openText", text: '{\n  "x": 1\n}', json: true }]);
+  expect(send({ t: "open", path: ["nope"] })).toEqual([{ t: "warn", message: "Nothing to open here." }]);
+});
+
+test("edit puts the new value in the tree, keeps it expanded, and the table reads it", () => {
+  const { send } = setup();
+  send({ t: "toggle", index: 0, expand: true }); // team
+  send({ t: "toggle", index: 1, expand: true }); // users: rows 2, 3
+  // users[1] is collapsed: it stays collapsed (no row to focus), and shows the new value once expanded.
+  expect(send({ t: "edit", path: ["team", "users", 1, "name"], json: '"Bea"' })).toEqual([{ t: "changed", total: 5 }]);
+  expect(send({ t: "value", req: 1, path: ["team", "users", 1, "name"] })[0]).toMatchObject({ shown: { text: "Bea" } });
+  send({ t: "toggle", index: 3, expand: true });
+  expect((send({ t: "rows", req: 1, start: 4, end: 5 })[0] as Extract<FromWorker, { t: "rows" }>).rows[0]).toMatchObject({ key: "name", preview: '"Bea"' });
+  expect(send({ t: "edit", path: ["team", "users", 1, "name"], json: '"Cy"' })[0]).toMatchObject({ t: "changed", total: 7, focus: 4 });
+  send({ t: "toggle", index: 3, expand: false });
+  // An expanded container stays expanded with its new children.
+  expect(send({ t: "edit", path: ["team", "users"], json: '[{"name":"Z","n":123456789012345678901}]' })[0]).toMatchObject({ t: "changed", total: 4, focus: 1 });
+  const rows = (send({ t: "rows", req: 2, start: 0, end: 10 })[0] as Extract<FromWorker, { t: "rows" }>).rows;
+  expect(rows.map((r) => [r.key, r.preview])).toEqual([["team", ""], ["users", ""], [0, "Z"], ["s", '"x"']]);
+  expect(send({ t: "copy", path: ["team", "users", 0, "n"], what: "value" })[0]).toEqual({ t: "copyText", text: "123456789012345678901" });
+  send({ t: "table", path: ["team", "users"] });
+  send({ t: "edit", path: ["team", "users"], json: '[{"name":"Y"},{"name":"X"}]' });
+  expect(send({ t: "tableRows", req: 3, start: 0, end: 10, sort: null, filters: {} })[0]).toMatchObject({ count: 2, cells: [["Y", ""], ["X", ""]] });
+  // The root itself.
+  expect(send({ t: "edit", path: [], json: "[1,2,3]" })[0]).toEqual({ t: "changed", total: 3 });
+});
+
+test("edit fixes an invalid JSONL line", () => {
+  const { send } = setup('{"a":1}\n{oops\n', "jsonl");
+  expect(send({ t: "value", req: 1, index: 1 })[0]).toMatchObject({ shown: { type: "invalid", text: "{oops" } });
+  send({ t: "edit", path: [1], json: '{"a":2}' });
+  expect(send({ t: "value", req: 2, index: 1 })[0]).toMatchObject({ shown: { type: "object", text: '{\n  "a": 2\n}' } });
+});
+
+test("a value too long for the panel comes whole for editing", () => {
+  const items = Array.from({ length: 2000 }, (_, i) => ({ id: i, name: "x".repeat(60) })); // ~190,000 chars, like a big row
+  const { send } = setup(JSON.stringify({ row: { items } }));
+  const shown = (m: FromWorker[]) => (m[0] as Extract<FromWorker, { t: "value" }>).shown!;
+  const view = shown(send({ t: "value", req: 1, path: ["row"] }));
+  expect([view.truncated, view.text.length]).toEqual([true, 100_000]);
+  const edit = shown(send({ t: "value", req: 2, path: ["row"], edit: true }));
+  expect(edit.truncated).toBe(false);
+  expect(JSON.parse(edit.text)).toEqual({ items });
+});
+
 test("copy by path that does not exist warns", () => {
   const { send } = setup();
   for (const m of [

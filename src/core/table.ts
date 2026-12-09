@@ -16,7 +16,7 @@ export function columnsOf(arr: unknown[]): string[] {
 export function cellText(v: unknown): string {
   if (v === undefined) return "";
   const s = typeof v === "string" ? v : isRaw(v) ? (v as { rawJSON: string }).rawJSON : typeof v === "object" ? JSON.stringify(v) : String(v);
-  return s.length > 200 ? s.slice(0, 199) + "…" : s;
+  return s.length > 1000 ? s.slice(0, 999) + "…" : s;
 }
 
 const toNum = (c: unknown): number => {

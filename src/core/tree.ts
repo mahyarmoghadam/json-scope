@@ -23,7 +23,8 @@ const childCountOf = (v: unknown): number => {
 
 const clip = (s: string, max: number) => (s.length > max ? s.slice(0, Math.max(0, max - 1)) + "…" : s);
 
-export function preview(v: unknown, max = 80): string {
+// Long enough for the hover tooltip; CSS ellipsis does the visible clipping.
+export function preview(v: unknown, max = 1000): string {
   switch (typeOf(v)) {
     case "string": return clip(JSON.stringify(v), max);
     case "number": return JSON.isRawJSON(v) ? (v as { rawJSON: string }).rawJSON : String(v);
@@ -101,11 +102,27 @@ export class TreeModel {
 
   valueAt(index: number): unknown { return this.entries[index]?.value; }
 
-  reveal(path: Seg[]): number {
+  /**
+   * Shows `v` at `path` (the caller has already put it in its parent); returns its row, or -1 if no row shows it.
+   * Collapsed ancestors stay collapsed: they read the new value from the parent when expanded.
+   */
+  replace(path: Seg[], v: unknown): number {
+    const i = this.reveal(path, false);
+    if (i < 0) return -1;
+    const e = this.entries[i], open = e.expanded;
+    if (open) this.toggle(i, false);
+    e.value = v;
+    if (open && childCountOf(v) > 0) this.toggle(i, true);
+    return i;
+  }
+
+  /** The row of `path`, expanding its ancestors; with `expand` false, -1 if one is collapsed. */
+  reveal(path: Seg[], expand = true): number {
     if (path.length === 0) return -1;
     let from = 0, at = -1;
     for (let p = 0; p < path.length; p++) {
       if (p > 0) {
+        if (!expand && !this.entries[at].expanded) return -1;
         this.toggle(at, true);
         from = at + 1;
       }

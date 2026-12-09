@@ -1,5 +1,5 @@
 // Types only: the extension host imports this type-only (ruling R7).
-import type { ExplainedError, HitList, JsonKind, Row, Seg, Stats } from "../core/types";
+import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats } from "../core/types";
 
 export type ToWorker =
   | { t: "load"; bytes: ArrayBuffer; kind: JsonKind }
@@ -9,6 +9,9 @@ export type ToWorker =
   | { t: "ancestors"; req: number; index: number }
   | { t: "query"; req: number; mode: "search" | "regex" | "jsonpath"; q: string }
   | ({ t: "copy"; what: CopyWhat } & CopyTarget)
+  | ({ t: "value"; req: number; edit?: true } & CopyTarget) // for the value panel; `edit`: up to EDIT_MAX chars, not PANEL_MAX
+  | ({ t: "open" } & CopyTarget) // the whole value, in an editor tab
+  | { t: "edit"; path: Seg[]; json: string } // the file now has `json` at `path`: update the tree
   | { t: "table"; path: Seg[] } // [] = root
   | { t: "tableRows"; req: number; start: number; end: number; sort: { col: string; dir: 1 | -1 } | null; filters: Record<string, string> };
 export type FromWorker =
@@ -20,11 +23,14 @@ export type FromWorker =
   | { t: "changed"; total: number; focus?: number }
   | { t: "results"; req: number; hits: HitList } | { t: "queryError"; req: number; message: string }
   | { t: "copyText"; text: string }
+  | { t: "value"; req: number; path: Seg[]; shown: Shown | null } // null: nothing there (e.g. a table cell without that key)
+  | { t: "openText"; text: string; json: boolean }
   | { t: "tableMeta"; path: Seg[]; columns: string[]; count: number }
   | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; sourceIndex: number[] };
 // host <-> webview
-export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table" } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget);
+export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table" } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
+  | { t: "edited"; path: Seg[]; json: string } | { t: "editError"; message: string };
 export type CopyWhat = "path" | "jspath" | "value" | "key";
 /** A tree row by index; or a value by path (search result), optionally a table cell's column of the element there. */
 export type CopyTarget = { index: number } | { path: Seg[]; col?: string };
-export type FromWebview = { t: "ready" } | { t: "copy"; text: string } | { t: "openAsText"; line?: number; column?: number } | { t: "stats"; stats: Stats } | { t: "warn"; message: string };
+export type FromWebview = { t: "ready" } | { t: "copy"; text: string } | { t: "openText"; text: string; json: boolean } | { t: "edit"; path: Seg[]; json: string } | { t: "openAsText"; line?: number; column?: number } | { t: "stats"; stats: Stats } | { t: "warn"; message: string };

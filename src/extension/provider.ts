@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { applyEdit, editAt, jsonError } from "../core/edit";
 import type { Stats } from "../core/types";
 import type { FromWebview, ToWebview } from "../shared/protocol";
 import { getHtml } from "./html";
@@ -17,6 +18,22 @@ export async function openAsText(uri: vscode.Uri, line?: number, column?: number
   const pos = new vscode.Position(Math.max(0, line - 1), Math.max(0, (column ?? 1) - 1));
   editor.selection = new vscode.Selection(pos, pos);
   editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
+}
+
+const kindOf = (uri: vscode.Uri) => (/\.(jsonl|ndjson|jsonlines)$/i.test(uri.path) ? "jsonl" : "json");
+const isPath = (p: unknown): p is (string | number)[] =>
+  Array.isArray(p) && p.every((s) => typeof s === "string" || (Number.isInteger(s) && s >= 0));
+
+/** Writes `json` at `path` into the file as it is on disk now, changing only that value's text. */
+async function writeValue(uri: vscode.Uri, path: (string | number)[], json: string): Promise<void> {
+  const err = jsonError(json);
+  if (err) throw new Error(`Not valid JSON: ${err}`);
+  const bytes = await vscode.workspace.fs.readFile(uri);
+  const bom = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  const text = new TextDecoder("utf-8").decode(bytes); // drops the BOM; put back below
+  const e = editAt(text, kindOf(uri), path, json);
+  if (!e) throw new Error("That value is no longer in the file. Was it changed outside JSON Scope?");
+  await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode((bom ? "\ufeff" : "") + applyEdit(text, e)));
 }
 
 export class JsonScopeEditorProvider implements vscode.CustomReadonlyEditorProvider {
@@ -78,7 +95,7 @@ export class JsonScopeEditorProvider implements vscode.CustomReadonlyEditorProvi
         } catch (err) {
           return this.post({ t: "error", message: err instanceof Error ? err.message : String(err) }, panel);
         }
-        const kind = /\.(jsonl|ndjson|jsonlines)$/i.test(uri.path) ? "jsonl" : "json";
+        const kind = kindOf(uri);
         const defaultView = vscode.workspace.getConfiguration("jsonScope").get<"auto" | "tree" | "table">("defaultView", "auto");
         // readFile returns a Node Buffer; postMessage would serialize it via Buffer.toJSON as a JSON array of numbers
         // (seconds per MB, and the webview gets no bytes). A plain Uint8Array view of the same memory is sent as binary.
@@ -89,6 +106,20 @@ export class JsonScopeEditorProvider implements vscode.CustomReadonlyEditorProvi
         await vscode.env.clipboard.writeText(m.text);
         vscode.window.setStatusBarMessage("Copied", 2000);
         return;
+      case "openText": {
+        if (typeof m.text !== "string") return;
+        const doc = await vscode.workspace.openTextDocument({ content: m.text, language: m.json === true ? "json" : "plaintext" });
+        await vscode.window.showTextDocument(doc, { viewColumn: vscode.ViewColumn.Beside, preview: true });
+        return;
+      }
+      case "edit":
+        if (!isPath(m.path) || typeof m.json !== "string") return;
+        try {
+          await writeValue(uri, m.path, m.json);
+        } catch (err) {
+          return this.post({ t: "editError", message: err instanceof Error ? err.message : String(err) }, panel);
+        }
+        return this.post({ t: "edited", path: m.path, json: m.json }, panel);
       case "openAsText":
         return openAsText(uri, lineOrNone(m.line), lineOrNone(m.column));
       case "stats":

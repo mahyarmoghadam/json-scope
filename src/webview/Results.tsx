@@ -1,13 +1,10 @@
-import { signal } from "@preact/signals";
 import { useEffect } from "preact/hooks";
 import type { HitList } from "../core/types";
 import { countText } from "./query";
-import { hits, reveal, searching } from "./state";
+import { hits, resultSel as sel, reveal, searching } from "./state";
 import { useViewport } from "./viewport";
 import { keyAction, moveIndex, ROW_H } from "./virtual";
 
-// Module-level so that returning from the tree (Esc, "Results" button) keeps the selected hit.
-const sel = signal(0);
 let shown: HitList | null = null;
 
 export function Results() {
@@ -44,7 +41,7 @@ export function Results() {
         onContextMenu={() => { sel.value = i; }}
         onClick={() => { sel.value = i; reveal(h.path); }}>
         <span class="key">{h.pathText}</span>
-        <span class="value">{h.snippet}</span>
+        <span class="value" title={h.snippet}>{h.snippet}</span>
       </div>,
     );
   }

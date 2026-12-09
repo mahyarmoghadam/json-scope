@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { Hit } from "../../src/core/types";
-import { ariaSort, clampWidth, countText, debounce, invalidLineError, nextSort, statsText } from "../../src/webview/query";
+import { ariaSort, clampWidth, countText, debounce, invalidLineError, jsonTokens, nextSort, panelMeta, statsText } from "../../src/webview/query";
 
 const items = (n: number) => Array.from({ length: n }, () => ({}) as Hit);
 
@@ -58,4 +58,24 @@ test("invalidLineError finds parse-failed JSONL rows by their invalid/raw/error 
   expect(invalidLineError(cols, ["", "", "true", "3", "{x", "Unexpected token"])).toBe("Unexpected token");
   expect(invalidLineError(cols, ["1", "start", "", "", "", ""])).toBeNull();
   expect(invalidLineError(["id", "invalid"], ["1", "true"])).toBeNull();
+});
+
+test("panelMeta", () => {
+  const base = { length: null, count: null, truncated: false, embedded: false, table: null };
+  expect(panelMeta({ ...base, type: "string", text: "abc", length: 2481 }, "json")).toBe("string · 2,481 chars");
+  expect(panelMeta({ ...base, type: "string", text: "{}", length: 9, embedded: true }, "json")).toBe("string · JSON · 9 chars");
+  expect(panelMeta({ ...base, type: "object", text: "{}", count: 1 }, "json")).toBe("object · 1 key");
+  const arr = { ...base, type: "array" as const, text: "x".repeat(100_000), count: 1200, truncated: true, table: { columns: [], rows: Array(100).fill([]), total: 1200 } };
+  expect(panelMeta(arr, "table")).toBe("array · 1,200 items · first 100 rows");
+  expect(panelMeta(arr, "json")).toBe("array · 1,200 items · showing first 100,000 chars");
+});
+
+test("jsonTokens colours keys, strings, numbers and literals, and keeps all text", () => {
+  const text = '{\n  "a:b": "x \\" 1",\n  "n": -1.5e3,\n  "t": [true, null]\n}';
+  const tokens = jsonTokens(text);
+  expect(tokens.map((t) => t.text).join("")).toBe(text);
+  expect(tokens.filter((t) => t.cls).map((t) => [t.cls, t.text])).toEqual([
+    ["key", '"a:b"'], ["t-string", '"x \\" 1"'], ["key", '"n"'], ["t-number", "-1.5e3"], ["key", '"t"'], ["t-boolean", "true"], ["t-boolean", "null"],
+  ]);
+  expect(jsonTokens('"cut mid str').map((t) => t.text).join("")).toBe('"cut mid str');
 });

@@ -1,12 +1,13 @@
 import { visit } from "jsonc-parser";
-import { parseDocument } from "../core/parse";
+import { parseDocument, parseText } from "../core/parse";
 import { MAX_ROWS, TreeModel } from "../core/tree";
 import { formatJsPath, formatJsonPath } from "../core/path";
 import { search } from "../core/search";
 import { runJsonPath } from "../core/jsonpath";
 import { cellOf, cellText, columnsOf, isTabular, tableView } from "../core/table";
-import type { FromWorker, ToWorker } from "../shared/protocol";
-import type { Seg } from "../core/types";
+import { EDIT_MAX, PANEL_MAX, shownValue } from "../core/value";
+import type { CopyTarget, FromWorker, ToWorker } from "../shared/protocol";
+import type { Seg, Shown } from "../core/types";
 
 /** First duplicate key in a JSON text, as a warning message (or null). */
 function findDuplicate(text: string): string | null {
@@ -32,7 +33,8 @@ const DUP_SCAN_MAX_BYTES = 100 * MB;
 export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_000): (m: ToWorker) => void {
   let root: unknown;
   let tree: TreeModel | null = null;
-  let table: { arr: unknown[]; cols: string[] } | null = null;
+  let table: { arr: unknown[]; cols: string[]; path: Seg[] } | null = null;
+  let lineKeys = false;
   let view: { key: string; idx: number[] } | null = null;
 
   return (m) => {
@@ -43,7 +45,8 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
       tree = null; table = null; view = null;
       if (!r.ok) { post({ t: "parseError", error: r.error, stats: r.stats }); return; }
       root = r.root;
-      tree = new TreeModel(root, { lineKeys: m.kind === "jsonl" });
+      lineKeys = m.kind === "jsonl";
+      tree = new TreeModel(root, { lineKeys });
       post({ t: "loaded", stats: r.stats, total: tree.length, tabularRoot: isTabular(root) });
       if (m.kind === "json" && bytes.length <= DUP_SCAN_MAX_BYTES) {
         const message = findDuplicate(new TextDecoder("utf-8").decode(bytes));
@@ -68,6 +71,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
   }
 
   function request(tree: TreeModel, m: Exclude<ToWorker, { t: "load" }>): void {
+    const at = (t: CopyTarget): [Seg[], unknown] => ("index" in t ? [tree.pathOf(t.index), tree.valueAt(t.index)] : valueAt(t.path, t.col));
     switch (m.t) {
       case "rows":
         post({ t: "rows", req: m.req, start: m.start, rows: tree.rows(m.start, m.end), total: tree.length });
@@ -95,7 +99,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         }
         break;
       case "copy": {
-        const [path, v] = "index" in m ? [tree.pathOf(m.index), tree.valueAt(m.index)] : valueAt(m.path, m.col);
+        const [path, v] = at(m);
         if (v === undefined) { post({ t: "warn", message: "Nothing to copy here." }); break; }
         let text: string;
         try {
@@ -112,12 +116,48 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         else post({ t: "copyText", text });
         break;
       }
+      case "value": {
+        const [path, v] = at(m);
+        post({ t: "value", req: m.req, path, shown: v === undefined ? null : shownValue(v, m.edit ? EDIT_MAX : PANEL_MAX) });
+        break;
+      }
+      case "open": {
+        const v = at(m)[1];
+        if (v === undefined) { post({ t: "warn", message: "Nothing to open here." }); break; }
+        let s: Shown;
+        try {
+          s = shownValue(v, Infinity);
+        } catch (e) {
+          if (!(e instanceof RangeError)) throw e; // longer than V8 strings allow
+          post({ t: "warn", message: "Value is too large to open" });
+          break;
+        }
+        if (s.text.length > copyMax) post({ t: "warn", message: `Value is too large to open (${(s.text.length / MB).toFixed(1)} MB)` });
+        else post({ t: "openText", text: s.text, json: s.embedded || (s.type !== "string" && s.type !== "invalid") });
+        break;
+      }
+      case "edit": {
+        const v = parseText(m.json), key = m.path[m.path.length - 1];
+        let focus = -1;
+        if (!m.path.length) { root = v; tree = new TreeModel(root, { lineKeys }); }
+        else {
+          const parent = valueAt(m.path.slice(0, -1))[1];
+          if (parent === null || typeof parent !== "object") break;
+          (parent as Record<Seg, unknown>)[key] = v;
+          focus = tree.replace(m.path, v);
+        }
+        // The table keeps its columns (the webview's headers); its rows and sort/filter order are read again.
+        if (table) { const a = valueAt(table.path)[1]; if (Array.isArray(a)) table.arr = a; }
+        view = null;
+        post(focus < 0 ? { t: "changed", total: tree.length } : { t: "changed", total: tree.length, focus });
+        break;
+      }
       case "table": {
         let v: unknown = root;
         for (const s of m.path) v = v !== null && typeof v === "object" ? (v as Record<Seg, unknown>)[s] : undefined;
         view = null;
         if (!Array.isArray(v)) { table = null; post({ t: "tableMeta", path: m.path, columns: [], count: 0 }); break; }
-        table = { arr: v, cols: columnsOf(v) };
+        table = { arr: v, cols: columnsOf(v), path: m.path };
         post({ t: "tableMeta", path: m.path, columns: table.cols, count: v.length });
         break;
       }

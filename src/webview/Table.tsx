@@ -1,7 +1,6 @@
-import { useSignal } from "@preact/signals";
-import { useEffect, useMemo, useState } from "preact/hooks";
+import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ariaSort, clampWidth, debounce, invalidLineError, nextSort } from "./query";
-import { kind, requestTableWindow, reveal, table, tableCache, tableCount, tableFilters, tableSort } from "./state";
+import { kind, panelEdit, requestTableWindow, reveal, saveEdit, startCellEdit, table, tableCache, tableCol, tableCount, tableFilters, tableSel as sel, tableSort, version, type PanelEdit } from "./state";
 import { useViewport } from "./viewport";
 import { keyAction, moveIndex, ROW_H } from "./virtual";
 
@@ -17,17 +16,38 @@ function FilterInput({ col }: { col: string }) {
   );
 }
 
+/** In-cell editor (main table and value panel table): Enter saves to the file, Escape cancels; focus returns to the table. */
+export function CellEditor({ e }: { e: PanelEdit }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => { ref.current?.focus(); if (e.error === null) ref.current?.select(); }, [e.error]);
+  const done = (k: KeyboardEvent, save: boolean) => {
+    k.preventDefault();
+    k.stopPropagation();
+    (ref.current?.closest(".trow, .value-table") as HTMLElement | null)?.focus();
+    if (save) saveEdit(); else panelEdit.value = null;
+  };
+  return (
+    <input ref={ref} type="text" class="cell-edit" spellcheck={false} value={e.text} readOnly={e.saving}
+      aria-label={e.mode === "string" ? "Edit text" : "Edit JSON"} aria-invalid={e.error !== null} title={e.error ?? undefined}
+      onInput={(x) => { panelEdit.value = { ...e, text: x.currentTarget.value, error: null }; }}
+      onKeyDown={(k) => { if (k.key === "Enter") done(k, true); else if (k.key === "Escape") done(k, false); }}
+      onDblClick={(x) => x.stopPropagation()} />
+  );
+}
+
 /** The table of the array at `table.path`; App keys it by that path so filters reset per table. */
 export function Table() {
   const t = table.value!, count = tableCount.value, cache = tableCache.value, sort = tableSort.value, filters = tableFilters.value;
   // A Map: column names come from the data and may be "constructor", "__proto__", ...
   const [widths, setWidths] = useState(() => new Map<string, number>());
-  const sel = useSignal(0);
-  const cur = Math.min(sel.value, Math.max(0, count - 1));
+  const cur = Math.min(sel.value, Math.max(0, count - 1)), col = tableCol.value, editing = panelEdit.value?.cell?.in === "table" ? panelEdit.value : null;
   const { ref, focusPending, onScroll, start, end, page } = useViewport(count, cur, HEAD);
   const width = (c: string) => widths.get(c) ?? COL_W;
 
-  useEffect(() => requestTableWindow(start, end), [start, end, sort, filters]);
+  // `version`: an edit changed the data.
+  useEffect(() => requestTableWindow(start, end), [start, end, sort, filters, version.value]);
+  // Sorting or filtering moves rows: an in-cell edit would sit on another row (it still saves to its own path).
+  useEffect(() => { if (panelEdit.peek()?.cell?.in === "table") panelEdit.value = null; }, [sort, filters]);
 
   const resizeStart = (col: string) => (e: PointerEvent) => {
     e.preventDefault();
@@ -47,6 +67,7 @@ export function Table() {
     if ((e.target as HTMLElement).closest("input, button, [role=separator]")) return;
     const n = tableCount.peek(), s = Math.min(sel.peek(), n - 1), row = tableCache.peek().get(s);
     if (e.key === "Enter" && row) { e.preventDefault(); return reveal(table.peek()!.path.concat(row.source)); }
+    if (e.key === "F2" && row) { e.preventDefault(); return startCellEdit(s, tableCol.peek() ?? table.peek()!.columns[0]); }
     const a = keyAction(e.key, undefined), i = a && moveIndex(a, s, page, n);
     if (i === null || i < 0) return;
     e.preventDefault();
@@ -63,11 +84,14 @@ export function Table() {
         // Read by VS Code's webview/context menu; each cell adds its column (VS Code merges the two).
         data-vscode-context={r && JSON.stringify({ webviewSection: "row", path: t.path.concat(r.source), hasKey: true, preventDefaultContextMenuItems: true })}
         onContextMenu={() => { sel.value = i; }}
-        onClick={() => { sel.value = i; }} onDblClick={() => r && reveal(t.path.concat(r.source))}>
+        onClick={() => { sel.value = i; }}>
         {t.columns.map((c, k) => (
-          <div key={c} role="gridcell" class="cell" style={{ width: `${width(c)}px` }} data-vscode-context={JSON.stringify({ col: c })}>
+          <div key={c} role="gridcell" class={`cell${i === cur && c === col ? " cur" : ""}`} style={{ width: `${width(c)}px` }} title={r?.cells[k] || undefined} data-vscode-context={JSON.stringify({ col: c })}
+            onClick={() => { tableCol.value = c; }}
+            // An invalid JSONL line has no fields: the whole line is edited, in the value panel.
+            onDblClick={() => r && startCellEdit(i, bad !== null ? null : c)}>
             {k === 0 && bad !== null && <span class="codicon codicon-error" aria-hidden="true" />}
-            {r?.cells[k]}
+            {editing?.cell?.row === i && editing.cell.col === c ? <CellEditor e={editing} /> : r?.cells[k]}
           </div>
         ))}
       </div>,

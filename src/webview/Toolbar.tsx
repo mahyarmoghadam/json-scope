@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "preact/hooks";
 import { debounce, statsText } from "./query";
-import { clearQuery, focusQuery, hits, LARGE_BYTES, note, queryError, queryMode, runQuery, showTable, stats, tableTarget, view, type QueryMode } from "./state";
+import { clearQuery, focusQuery, hits, LARGE_BYTES, note, panelOpen, queryError, queryMode, runQuery, showTable, stats, tableTarget, view, type QueryMode } from "./state";
 
 const MODES: { mode: QueryMode; label: string; placeholder: string }[] = [
   { mode: "search", label: "Search", placeholder: "Search keys and values" },
@@ -76,6 +76,12 @@ export function Toolbar() {
       </div>
       {/* Always mounted: a live region added together with its text is often not announced. */}
       <span class="note" role="status">{note.value}</span>
+      <div class="seg">
+        <button type="button" aria-pressed={panelOpen.value} title="Show the full selected value below"
+          onClick={() => { panelOpen.value = !panelOpen.peek(); }}>
+          <span class="codicon codicon-layout-panel" aria-hidden="true" /> Value
+        </button>
+      </div>
       {s && <span class="stats">{statsText(s)}</span>}
     </header>
   );

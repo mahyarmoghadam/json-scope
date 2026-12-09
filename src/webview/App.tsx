@@ -3,10 +3,11 @@ import { Breadcrumbs } from "./Breadcrumbs";
 import { ErrorView } from "./ErrorView";
 import { Inspector } from "./Inspector";
 import { Results } from "./Results";
-import { confirmDeep, error, fatal, stats, table, toggle, tooLarge, view } from "./state";
+import { confirmDeep, error, fatal, panelOpen, stats, table, toggle, tooLarge, view } from "./state";
 import { Table } from "./Table";
 import { Toolbar } from "./Toolbar";
 import { Tree } from "./Tree";
+import { ValuePanel } from "./ValuePanel";
 
 function ConfirmDeep({ index }: { index: number }) {
   const first = useRef<HTMLButtonElement>(null);
@@ -39,6 +40,7 @@ export function App() {
       <main class="content">
         {tree ? <Tree /> : v === "table" ? <Table key={JSON.stringify(table.value?.path)} /> : <Results />}
       </main>
+      {panelOpen.value && <ValuePanel />}
       {tree && <Inspector />}
     </div>
   );

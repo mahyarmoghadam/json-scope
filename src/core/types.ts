@@ -10,3 +10,12 @@ export type ValueType = "object" | "array" | "string" | "number" | "boolean" | "
 export interface Row { index: number; depth: number; key: Seg | null; type: ValueType; preview: string; childCount: number; expanded: boolean }
 export interface Hit { path: Seg[]; pathText: string; key: Seg | null; snippet: string }
 export interface HitList { items: Hit[]; total: number; capped: boolean }
+/** The first rows of an array, as the value panel's table shows them; `total`: the array's length. */
+export interface PanelTable { columns: string[]; rows: string[][]; total: number }
+/**
+ * A value as the value panel shows it. `length`: chars of a string (or invalid line); `count`: items or keys of a container;
+ * `table`: arrays only.
+ */
+export interface Shown {
+  type: ValueType; text: string; length: number | null; count: number | null; truncated: boolean; embedded: boolean; table: PanelTable | null;
+}

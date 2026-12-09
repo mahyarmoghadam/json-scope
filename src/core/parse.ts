@@ -6,7 +6,7 @@ const BIG_INT_HINT = /[:\[,]\s*-?\d{16,}/;
 /** Every InvalidLine parseDocument creates: identifies them by identity, so a JSON object of the same shape stays an object. */
 export const invalidLines = new WeakSet<object>();
 
-function parseText(text: string): unknown {
+export function parseText(text: string): unknown {
   if (!BIG_INT_HINT.test(text)) return JSON.parse(text);
   return JSON.parse(text, (_k, v, ctx) =>
     typeof v === "number" && !Number.isSafeInteger(v) && ctx.source && /^-?\d+$/.test(ctx.source)

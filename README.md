@@ -10,6 +10,8 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 
 - **Tree view.** Virtualized, so only visible rows are drawn. Child counts (`{14}`, `[128]`), type-coloured values and a one-line preview of collapsed objects.
 - **Table view.** The default for JSONL, and available for any array of objects. Columns are the union of all keys. Click a header to sort, drag its edge to resize, and filter per column (`text`, `=x`, `!=x`, `>n`, `>=n`, `<n`, `<=n`). Invalid JSONL lines are flagged, never dropped.
+- **Value panel.** Shows the full value of the selected row, cell or result below the view: arrays as a table (or JSON), objects as coloured JSON, text wrapped with real line breaks. JSON stored inside a string is shown formatted. **Open** puts the whole value in an editor tab.
+- **Editing.** Change a value from the value panel (**Edit**), or double-click a table cell (or press `F2`). Saving writes only that value into the file; the rest of the file keeps its formatting. Invalid JSON is refused, and an invalid JSONL line can be fixed in place. There is no undo: edit the value back, or use version control.
 - **Search.** Matches keys and values, case-insensitive, with an optional regex mode. Each result shows its path, and selecting it reveals the node in the tree.
 - **JSONPath.** Recursive descent, slices, negative indexes, filters and regex. Filters run without JavaScript `eval`.
 - **Navigation and copy.** A clickable breadcrumb shows the selected path. You can copy the path (`$.orders[3].customer.name`), the JS path (`data.orders[3].customer.name`), the value or the key, from the bottom bar or by right-clicking a tree row, a search result or a table cell.
@@ -50,6 +52,8 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 | `Home` `End` `PageUp` `PageDown` | Jump through the list |
 | `Ctrl+C` / `Cmd+C` | Copy the selected value |
 | `←` `→` on a column edge | Resize a table column |
+| `F2` (table) / double-click a cell | Edit the selected cell. `Enter` saves, `Esc` cancels. Values with line breaks open in the value panel. |
+| `Ctrl+Enter` / `Esc` (value panel editor) | Save to the file / cancel |
 
 ## Settings
 
