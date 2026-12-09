@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.0 — 2026-12-09
+
+- Value panel below the tree, table and search results with the full value of the selection: arrays as a table (or JSON), objects as coloured JSON, text wrapped with real line breaks, and JSON stored inside a string shown formatted. **Open** puts the whole value in an editor tab.
+- Edit values: **Edit** in the value panel, double-click or `F2` on a table cell, or double-click a cell in the panel's table. Saving writes only that value into the file and keeps the rest of its formatting, line endings and BOM. Invalid JSON is refused, and an invalid JSONL line can be fixed in place. There is no undo.
+- Hover a cut-off value in a tree row, table cell or search result to see more of it.
+- Double-clicking a table row now edits the cell; `Enter` still reveals the row in the tree.
+
 ## 0.1.0 — 2026-12-09
 
 First release.
