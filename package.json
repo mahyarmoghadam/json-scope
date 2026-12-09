@@ -2,7 +2,7 @@
   "name": "json-scope",
   "displayName": "JSON Scope - Fast JSON & JSONL Viewer",
   "description": "Open large JSON and JSONL files in a fast tree and table view with search and JSONPath.",
-  "version": "0.2.2",
+  "version": "0.3.0",
   "publisher": "mahyar-moghadam",
   "license": "MIT",
   "private": true,
@@ -152,16 +152,44 @@
     ],
     "menus": {
       "webview/context": [
-        { "command": "jsonScope.copyPath", "when": "webviewSection == 'row'", "group": "copy@1" },
-        { "command": "jsonScope.copyJsPath", "when": "webviewSection == 'row'", "group": "copy@2" },
-        { "command": "jsonScope.copyKey", "when": "webviewSection == 'row' && hasKey", "group": "copy@3" },
-        { "command": "jsonScope.copyValue", "when": "webviewSection == 'row'", "group": "copy@4" }
+        {
+          "command": "jsonScope.copyPath",
+          "when": "webviewSection == 'row'",
+          "group": "copy@1"
+        },
+        {
+          "command": "jsonScope.copyJsPath",
+          "when": "webviewSection == 'row'",
+          "group": "copy@2"
+        },
+        {
+          "command": "jsonScope.copyKey",
+          "when": "webviewSection == 'row' && hasKey",
+          "group": "copy@3"
+        },
+        {
+          "command": "jsonScope.copyValue",
+          "when": "webviewSection == 'row'",
+          "group": "copy@4"
+        }
       ],
       "commandPalette": [
-        { "command": "jsonScope.copyPath", "when": "false" },
-        { "command": "jsonScope.copyJsPath", "when": "false" },
-        { "command": "jsonScope.copyKey", "when": "false" },
-        { "command": "jsonScope.copyValue", "when": "false" }
+        {
+          "command": "jsonScope.copyPath",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.copyJsPath",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.copyKey",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.copyValue",
+          "when": "false"
+        }
       ],
       "editor/title": [
         {

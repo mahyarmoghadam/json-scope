@@ -8,11 +8,11 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 
 ## Features
 
-- **Tree view.** Virtualized, so only visible rows are drawn. Child counts (`{14}`, `[128]`), type-coloured values and a one-line preview of collapsed objects.
+- **Tree view.** Virtualized, so only visible rows are drawn. Indent guides for each level, child counts (`{14}`, `[128]`), type-coloured values and a one-line preview of collapsed objects.
 - **Table view.** The default for JSONL, and available for any array of objects. Columns are the union of all keys. Click a header to sort, drag its edge to resize, and filter per column (`text`, `=x`, `!=x`, `>n`, `>=n`, `<n`, `<=n`). Invalid JSONL lines are flagged, never dropped.
 - **Value panel.** Shows the full value of the selected row, cell or result below the view: arrays as a table (or JSON), objects as coloured JSON, text wrapped with real line breaks. JSON stored inside a string is shown formatted. **Open** puts the whole value in an editor tab.
 - **Editing.** Change a value from the value panel (**Edit**), or double-click a table cell (or press `F2`). Saving writes only that value into the file; the rest of the file keeps its formatting. Invalid JSON is refused, and an invalid JSONL line can be fixed in place. There is no undo: edit the value back, or use version control.
-- **Search.** Matches keys and values, case-insensitive, with an optional regex mode. Each result shows its path. Click a result or move with `↑` `↓` to see its value in the value panel; the tree icon, double-click or `Enter` reveals it in the tree.
+- **Search.** Matches keys and values, case-insensitive, with an optional regex mode. Each result shows its path, with the match highlighted. Click a result or move with `↑` `↓` to see its value in the value panel; the tree icon, double-click or `Enter` reveals it in the tree.
 - **JSONPath.** Recursive descent, slices, negative indexes, filters and regex. Filters run without JavaScript `eval`.
 - **Navigation and copy.** A clickable breadcrumb shows the selected path. You can copy the path (`$.orders[3].customer.name`), the JS path (`data.orders[3].customer.name`), the value or the key, from the bottom bar or by right-clicking a tree row, a search result or a table cell.
 - **Error view.** Invalid JSON is explained in plain English (trailing comma, single quotes, missing comma, comments and so on). It shows the line and column, the surrounding lines with a caret, and a **Go to error** button that opens the text editor at that spot.

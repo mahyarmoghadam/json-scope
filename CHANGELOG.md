@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — 2026-12-09
+
+- The tree draws an indent guide for each level and puts a colon after each key, so deep nesting is easier to follow.
+- Search and regex matches are highlighted in the results list, in both the path and the value.
+- The query box has a search icon and a clear button.
+- Table filters show a short "Filter…" placeholder, with the syntax in a tooltip. A column with an active filter is marked.
+- Narrow editor panes: the toolbar wraps instead of clipping, button labels collapse to their icons (screen readers still read them), and the breadcrumb always shows the selected item.
+- Loading and searching show a spinner, which stops when reduced motion is on.
+- Each release now has a GitHub Release with these notes.
+
 ## 0.2.2 — 2026-12-09
 
 - Tables (main and in the value panel) colour values by type, like the tree, stripe alternate rows, and mark the row under the mouse with an accent bar.
