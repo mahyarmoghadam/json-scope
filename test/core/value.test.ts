@@ -32,9 +32,10 @@ test("shownValue", () => {
 test("shownValue gives arrays a table of their first rows", () => {
   expect(shownValue([{ a: 1, b: "x" }, { a: 2, c: { d: 1 } }, 5], 1000).table).toEqual({
     columns: ["value", "a", "b", "c"], rows: [["", "1", "x", ""], ["", "2", "", '{"d":1}'], ["5", "", "", ""]], total: 3,
+    types: [["", "number", "string", ""], ["", "number", "", "object"], ["number", "", "", ""]],
   });
   expect(shownValue(["p", "q"], 1000)).toMatchObject({ count: 2, table: { columns: ["value"], rows: [["p"], ["q"]], total: 2 } });
   const big = shownValue(Array.from({ length: 5000 }, (_, i) => ({ i })), 1000).table!;
   expect([big.rows.length, big.total]).toEqual([100, 5000]);
-  expect(shownValue([], 1000).table).toEqual({ columns: [], rows: [], total: 0 });
+  expect(shownValue([], 1000).table).toEqual({ columns: [], rows: [], types: [], total: 0 });
 });

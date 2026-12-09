@@ -113,17 +113,21 @@ button:disabled { opacity: 0.5; cursor: default; }
 }
 .value-table th { position: sticky; top: 0; background: var(--vscode-editor-background); font-weight: bold; }
 .value-table .idx { color: var(--vscode-descriptionForeground); text-align: right; }
-.value-table tbody tr:hover { background: var(--vscode-list-hoverBackground); }
 .value-table td.cur { outline: 1px solid var(--vscode-focusBorder); outline-offset: -1px; }
 .value-table:focus-within td.cur { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground); }
 .value-table .idx { cursor: pointer; }
 .value-table .cell-edit { min-width: 120px; }
-.value-edit {
-  flex: 1; min-height: 0; margin: 0; padding: 4px 8px; resize: none; box-sizing: border-box; width: 100%;
-  font: inherit; white-space: pre; overflow: auto; tab-size: 2;
-  color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+.value-edit-wrap { position: relative; flex: 1; min-height: 0; background: var(--vscode-input-background); }
+/* The textarea and its coloured copy behind it must lay text out identically: same box, font, line height and tabs. */
+.value-edit, .value-edit-colour {
+  position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 4px 8px; box-sizing: border-box;
+  font: inherit; line-height: 1.4; white-space: pre; tab-size: 2; overflow: auto;
   border: 1px solid var(--vscode-focusBorder);
 }
+.value-edit { resize: none; color: var(--vscode-input-foreground); background: transparent; }
+.value-edit.coloured { color: transparent; caret-color: var(--vscode-input-foreground); }
+/* Extra bottom/right room: the textarea's scrollbars let it scroll that much further than this copy. */
+.value-edit-colour { overflow: hidden; pointer-events: none; border-color: transparent; color: var(--vscode-input-foreground); padding-bottom: 32px; padding-right: 32px; }
 .value-edit[aria-invalid="true"] { border-color: var(--vscode-inputValidation-errorBorder); }
 .value-error {
   margin: 0; padding: 2px 8px;
@@ -213,6 +217,16 @@ input[aria-invalid="true"] { border-color: var(--vscode-inputValidation-errorBor
 .th .label { overflow: hidden; text-overflow: ellipsis; }
 .resize { position: absolute; top: 0; right: -3px; width: 6px; height: 100%; z-index: 1; cursor: col-resize; touch-action: none; }
 .resize:hover, .resize:focus-visible { background: var(--vscode-focusBorder); }
+/* Both tables: zebra rows (themed), and a hovered row also gets an accent bar, which shows even where the theme's
+   hover colour is faint. Cells are coloured by type, like tree values; a selected, focused row uses the selection colour. */
+.trow.odd, .value-table tr.odd { background: var(--vscode-tree-tableOddRowsBackground, rgba(128, 128, 128, 0.04)); }
+.trow:hover, .value-table tbody tr:hover {
+  background: var(--vscode-list-hoverBackground);
+  box-shadow: inset 3px 0 0 var(--vscode-focusBorder);
+}
+.trow[aria-selected="true"] { background: var(--vscode-list-inactiveSelectionBackground); }
+.table .window:focus-within .trow[aria-selected="true"] { background: var(--vscode-list-activeSelectionBackground); }
+.table .window:focus-within .trow[aria-selected="true"] .cell { color: inherit; }
 .trow.bad { background: var(--vscode-inputValidation-errorBackground); }
 .trow.bad .codicon-error { color: var(--vscode-errorForeground); margin-right: 4px; }
 

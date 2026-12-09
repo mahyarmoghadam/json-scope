@@ -11,7 +11,7 @@ export interface Row { index: number; depth: number; key: Seg | null; type: Valu
 export interface Hit { path: Seg[]; pathText: string; key: Seg | null; snippet: string }
 export interface HitList { items: Hit[]; total: number; capped: boolean }
 /** The first rows of an array, as the value panel's table shows them; `total`: the array's length. */
-export interface PanelTable { columns: string[]; rows: string[][]; total: number }
+export interface PanelTable { columns: string[]; rows: string[][]; types: (ValueType | "")[][]; total: number }
 /**
  * A value as the value panel shows it. `length`: chars of a string (or invalid line); `count`: items or keys of a container;
  * `table`: arrays only.

@@ -79,14 +79,14 @@ export function Table() {
   for (let i = start; i < end; i++) {
     const r = cache.get(i), bad = r && kind.value === "jsonl" ? invalidLineError(t.columns, r.cells) : null;
     rows.push(
-      <div key={i} role="row" data-index={i} class={`row trow${bad !== null ? " bad" : ""}`} aria-rowindex={i + 3}
+      <div key={i} role="row" data-index={i} class={`row trow${i % 2 ? " odd" : ""}${bad !== null ? " bad" : ""}`} aria-rowindex={i + 3}
         aria-selected={i === cur} tabIndex={i === cur ? 0 : -1} title={bad ?? undefined}
         // Read by VS Code's webview/context menu; each cell adds its column (VS Code merges the two).
         data-vscode-context={r && JSON.stringify({ webviewSection: "row", path: t.path.concat(r.source), hasKey: true, preventDefaultContextMenuItems: true })}
         onContextMenu={() => { sel.value = i; }}
         onClick={() => { sel.value = i; }}>
         {t.columns.map((c, k) => (
-          <div key={c} role="gridcell" class={`cell${i === cur && c === col ? " cur" : ""}`} style={{ width: `${width(c)}px` }} title={r?.cells[k] || undefined} data-vscode-context={JSON.stringify({ col: c })}
+          <div key={c} role="gridcell" class={`cell t-${r?.types[k] || "none"}${i === cur && c === col ? " cur" : ""}`} style={{ width: `${width(c)}px` }} title={r?.cells[k] || undefined} data-vscode-context={JSON.stringify({ col: c })}
             onClick={() => { tableCol.value = c; }}
             // An invalid JSONL line has no fields: the whole line is edited, in the value panel.
             onDblClick={() => r && startCellEdit(i, bad !== null ? null : c)}>

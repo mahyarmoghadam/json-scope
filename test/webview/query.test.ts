@@ -65,7 +65,7 @@ test("panelMeta", () => {
   expect(panelMeta({ ...base, type: "string", text: "abc", length: 2481 }, "json")).toBe("string · 2,481 chars");
   expect(panelMeta({ ...base, type: "string", text: "{}", length: 9, embedded: true }, "json")).toBe("string · JSON · 9 chars");
   expect(panelMeta({ ...base, type: "object", text: "{}", count: 1 }, "json")).toBe("object · 1 key");
-  const arr = { ...base, type: "array" as const, text: "x".repeat(100_000), count: 1200, truncated: true, table: { columns: [], rows: Array(100).fill([]), total: 1200 } };
+  const arr = { ...base, type: "array" as const, text: "x".repeat(100_000), count: 1200, truncated: true, table: { columns: [], rows: Array(100).fill([]), types: [], total: 1200 } };
   expect(panelMeta(arr, "table")).toBe("array · 1,200 items · first 100 rows");
   expect(panelMeta(arr, "json")).toBe("array · 1,200 items · showing first 100,000 chars");
 });

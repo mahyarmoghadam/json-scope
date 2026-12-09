@@ -109,7 +109,7 @@ test("table meta and rows", () => {
   const { send } = setup();
   expect(send({ t: "table", path: ["team", "users"] })[0]).toEqual({ t: "tableMeta", path: ["team", "users"], columns: ["name", "n"], count: 2 });
   expect(send({ t: "tableRows", req: 5, start: 0, end: 10, sort: { col: "n", dir: -1 }, filters: {} })[0])
-    .toEqual({ t: "tableRows", req: 5, start: 0, count: 2, cells: [["B", "2"], ["A", "1"]], sourceIndex: [1, 0] });
+    .toEqual({ t: "tableRows", req: 5, start: 0, count: 2, cells: [["B", "2"], ["A", "1"]], types: [["string", "number"], ["string", "number"]], sourceIndex: [1, 0] });
   expect(send({ t: "table", path: ["s"] })[0]).toMatchObject({ columns: [], count: 0 });
 });
 

@@ -4,7 +4,7 @@ import { MAX_ROWS, TreeModel } from "../core/tree";
 import { formatJsPath, formatJsonPath } from "../core/path";
 import { search } from "../core/search";
 import { runJsonPath } from "../core/jsonpath";
-import { cellOf, cellText, columnsOf, isTabular, tableView } from "../core/table";
+import { cellOf, cellText, cellType, columnsOf, isTabular, tableView } from "../core/table";
 import { EDIT_MAX, PANEL_MAX, shownValue } from "../core/value";
 import type { CopyTarget, FromWorker, ToWorker } from "../shared/protocol";
 import type { Seg, Shown } from "../core/types";
@@ -167,7 +167,11 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         if (view?.key !== key) view = { key, idx: tableView(table.arr, table.cols, m.sort, m.filters) };
         const { arr, cols } = table;
         const sourceIndex = view.idx.slice(Math.max(0, m.start), Math.max(0, m.end));
-        post({ t: "tableRows", req: m.req, start: m.start, count: view.idx.length, sourceIndex, cells: sourceIndex.map((i) => cols.map((c) => cellText(cellOf(arr[i], c)))) });
+        post({
+          t: "tableRows", req: m.req, start: m.start, count: view.idx.length, sourceIndex,
+          cells: sourceIndex.map((i) => cols.map((c) => cellText(cellOf(arr[i], c)))),
+          types: sourceIndex.map((i) => cols.map((c) => cellType(cellOf(arr[i], c)))),
+        });
         break;
       }
     }

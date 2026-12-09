@@ -1,5 +1,5 @@
 // Types only: the extension host imports this type-only (ruling R7).
-import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats } from "../core/types";
+import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueType } from "../core/types";
 
 export type ToWorker =
   | { t: "load"; bytes: ArrayBuffer; kind: JsonKind }
@@ -26,7 +26,7 @@ export type FromWorker =
   | { t: "value"; req: number; path: Seg[]; shown: Shown | null } // null: nothing there (e.g. a table cell without that key)
   | { t: "openText"; text: string; json: boolean }
   | { t: "tableMeta"; path: Seg[]; columns: string[]; count: number }
-  | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; sourceIndex: number[] };
+  | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; types: (ValueType | "")[][]; sourceIndex: number[] };
 // host <-> webview
 export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table" } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
   | { t: "edited"; path: Seg[]; json: string } | { t: "editError"; message: string };

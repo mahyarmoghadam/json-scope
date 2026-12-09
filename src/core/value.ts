@@ -1,5 +1,5 @@
 import { parseText } from "./parse";
-import { cellOf, cellText, columnsOf } from "./table";
+import { cellOf, cellText, cellType, columnsOf } from "./table";
 import { typeOf } from "./tree";
 import type { InvalidLine, PanelTable, Shown } from "./types";
 
@@ -13,7 +13,11 @@ export const PANEL_ROWS = 100;
 // Columns come from the rows shown only, so a huge array costs no more than PANEL_ROWS elements.
 function tableOf(arr: unknown[]): PanelTable {
   const head = arr.slice(0, PANEL_ROWS), columns = columnsOf(head);
-  return { columns, rows: head.map((el) => columns.map((c) => cellText(cellOf(el, c)))), total: arr.length };
+  return {
+    columns, total: arr.length,
+    rows: head.map((el) => columns.map((c) => cellText(cellOf(el, c)))),
+    types: head.map((el) => columns.map((c) => cellType(cellOf(el, c)))),
+  };
 }
 
 /** Pretty JSON of `v` (as JSON.stringify(v, null, 2)), but stops soon after `max` chars: a huge subtree costs about `max`. */

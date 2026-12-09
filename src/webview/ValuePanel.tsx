@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatJsonPath } from "../core/path";
 import type { PanelTable, Seg } from "../core/types";
 import { jsonTokens, panelMeta } from "./query";
@@ -43,12 +43,12 @@ function MiniTable({ t, path, editing }: { t: PanelTable; path: Seg[]; editing: 
         <thead><tr><th scope="col">#</th>{t.columns.map((c) => <th key={c} scope="col" title={c}>{c}</th>)}</tr></thead>
         <tbody>
           {t.rows.map((r, i) => (
-            <tr key={i}>
+            <tr key={i} class={i % 2 ? "odd" : undefined}>
               <td class="idx" title="Double-click to show in the tree" onDblClick={() => reveal(path.concat(i))}>{i}</td>
               {r.map((cell, k) => {
                 const ed = editing?.cell?.row === i && editing.cell.col === t.columns[k];
                 return (
-                  <td key={k} class={at?.[0] === i && at[1] === k ? "cur" : undefined} title={ed ? undefined : cell || undefined}
+                  <td key={k} class={`t-${t.types[i][k] || "none"}${at?.[0] === i && at[1] === k ? " cur" : ""}`} title={ed ? undefined : cell || undefined}
                     aria-selected={at?.[0] === i && at[1] === k} onClick={() => setAt([i, k])} onDblClick={() => edit(i, k)}>
                     {ed ? <CellEditor e={editing!} /> : cell}
                   </td>
@@ -62,20 +62,39 @@ function MiniTable({ t, path, editing }: { t: PanelTable; path: Seg[]; editing: 
   );
 }
 
-/** The value being edited: Ctrl+Enter saves, Escape cancels. */
+/** Above this, JSON being edited is not coloured: re-colouring on every key press would make typing lag. */
+const COLOUR_MAX = 200_000;
+
+/**
+ * The value being edited: Ctrl+Enter saves, Escape cancels. JSON is coloured by a highlighted copy drawn behind the
+ * textarea, whose own text is transparent; the copy follows the textarea's scrolling.
+ */
 function Editor({ e }: { e: PanelEdit }) {
-  const ref = useRef<HTMLTextAreaElement>(null);
+  const ref = useRef<HTMLTextAreaElement>(null), back = useRef<HTMLPreElement>(null);
+  const tokens = useMemo(() => (e.mode === "json" && e.text.length <= COLOUR_MAX ? jsonTokens(e.text) : null), [e.mode, e.text]);
+  const sync = () => {
+    if (back.current && ref.current) { back.current.scrollTop = ref.current.scrollTop; back.current.scrollLeft = ref.current.scrollLeft; }
+  };
   useEffect(() => ref.current?.focus(), []);
+  useLayoutEffect(sync, [tokens]); // typing can scroll the textarea without a scroll event reaching us first
   const onKeyDown = (k: KeyboardEvent) => {
     if (k.key === "Enter" && (k.ctrlKey || k.metaKey)) { k.preventDefault(); saveEdit(); }
     else if (k.key === "Escape") { k.preventDefault(); panelEdit.value = null; }
   };
   return (
     <>
-      <textarea ref={ref} class="value-edit" spellcheck={false} value={e.text} readOnly={e.saving}
-        aria-label={e.mode === "string" ? "Edit text" : "Edit JSON"} aria-invalid={e.error !== null}
-        aria-describedby={e.error !== null ? "value-edit-error" : undefined}
-        onInput={(x) => { panelEdit.value = { ...e, text: x.currentTarget.value, error: null }; }} onKeyDown={onKeyDown} />
+      <div class="value-edit-wrap">
+        {tokens && (
+          <pre ref={back} class="value-edit-colour" aria-hidden="true">
+            {/* The trailing newline keeps the copy as tall as the textarea when the text ends in a line break. */}
+            {tokens.map((t, i) => (t.cls ? <span key={i} class={t.cls}>{t.text}</span> : t.text))}{"\n"}
+          </pre>
+        )}
+        <textarea ref={ref} class={`value-edit${tokens ? " coloured" : ""}`} spellcheck={false} value={e.text} readOnly={e.saving}
+          aria-label={e.mode === "string" ? "Edit text" : "Edit JSON"} aria-invalid={e.error !== null}
+          aria-describedby={e.error !== null ? "value-edit-error" : undefined} onScroll={sync}
+          onInput={(x) => { panelEdit.value = { ...e, text: x.currentTarget.value, error: null }; }} onKeyDown={onKeyDown} />
+      </div>
       {e.error !== null && <p id="value-edit-error" class="value-error" role="alert">{e.error}</p>}
     </>
   );

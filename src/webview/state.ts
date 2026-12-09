@@ -1,6 +1,6 @@
 import { batch, effect, signal, untracked } from "@preact/signals";
 import { jsonError, minifyJson } from "../core/edit";
-import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats } from "../core/types";
+import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueType } from "../core/types";
 import type { CopyTarget, FromWebview, FromWorker, ToWebview, ToWorker } from "../shared/protocol";
 import type { Sort } from "./query";
 
@@ -37,7 +37,7 @@ export const searching = signal(false);
 /** Selected search result; kept while the tree is shown, so going back to the results keeps it. */
 export const resultSel = signal(0);
 
-export interface TableRow { cells: string[]; source: number }
+export interface TableRow { cells: string[]; types: (ValueType | "")[]; source: number }
 /** The table on screen: the array's path and its columns. */
 export const table = signal<{ path: Seg[]; columns: string[] } | null>(null);
 /** Rows after filtering. */
@@ -228,7 +228,7 @@ function onWorker(m: FromWorker): void {
     case "tableRows":
       if (m.req === tableReq) batch(() => {
         tableCount.value = m.count;
-        tableCache.value = new Map(m.sourceIndex.map((source, k) => [m.start + k, { cells: m.cells[k], source }]));
+        tableCache.value = new Map(m.sourceIndex.map((source, k) => [m.start + k, { cells: m.cells[k], types: m.types[k], source }]));
       });
       return;
   }

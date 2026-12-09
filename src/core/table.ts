@@ -1,3 +1,6 @@
+import { typeOf } from "./tree";
+import type { ValueType } from "./types";
+
 const isRaw = (v: unknown) => JSON.isRawJSON(v);
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v) && !isRaw(v);
 
@@ -12,6 +15,9 @@ export function columnsOf(arr: unknown[]): string[] {
   }
   return hasValue && !keys.has("value") ? ["value", ...keys] : [...keys];
 }
+
+/** A cell's type, for colouring; "" when the element has no such key. */
+export const cellType = (v: unknown): ValueType | "" => (v === undefined ? "" : typeOf(v));
 
 export function cellText(v: unknown): string {
   if (v === undefined) return "";
