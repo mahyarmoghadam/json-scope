@@ -1,0 +1,253 @@
+{
+  "name": "json-scope",
+  "displayName": "JSON Scope - Fast JSON & JSONL Viewer",
+  "description": "Open large JSON and JSONL files in a fast tree and table view with search and JSONPath.",
+  "version": "0.1.0",
+  "publisher": "mahyarmoghadam",
+  "license": "MIT",
+  "private": true,
+  "icon": "media/icon.png",
+  "galleryBanner": {
+    "color": "#134E4A",
+    "theme": "dark"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/mahyarmoghadam/json-scope"
+  },
+  "bugs": {
+    "url": "https://github.com/mahyarmoghadam/json-scope/issues"
+  },
+  "homepage": "https://github.com/mahyarmoghadam/json-scope#readme",
+  "categories": [
+    "Formatters",
+    "Visualization",
+    "Other"
+  ],
+  "keywords": [
+    "json",
+    "jsonl",
+    "ndjson",
+    "json viewer",
+    "large json",
+    "jsonpath",
+    "tree",
+    "table"
+  ],
+  "vsce": {
+    "dependencies": false
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": true
+  },
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "contributes": {
+    "customEditors": [
+      {
+        "viewType": "jsonScope.lines",
+        "displayName": "JSON Scope (JSON Lines)",
+        "priority": "default",
+        "selector": [
+          {
+            "filenamePattern": "*.jsonl"
+          },
+          {
+            "filenamePattern": "*.ndjson"
+          },
+          {
+            "filenamePattern": "*.jsonlines"
+          }
+        ]
+      },
+      {
+        "viewType": "jsonScope.viewer",
+        "displayName": "JSON Scope",
+        "priority": "option",
+        "selector": [
+          {
+            "filenamePattern": "*.json"
+          },
+          {
+            "filenamePattern": "*.geojson"
+          },
+          {
+            "filenamePattern": "*.jsonl"
+          },
+          {
+            "filenamePattern": "*.ndjson"
+          },
+          {
+            "filenamePattern": "*.jsonlines"
+          }
+        ]
+      }
+    ],
+    "commands": [
+      {
+        "command": "jsonScope.openWith",
+        "title": "Open in JSON Scope",
+        "category": "JSON Scope",
+        "icon": "$(json)"
+      },
+      {
+        "command": "jsonScope.openFile",
+        "title": "Open File…",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.openAsText",
+        "title": "Open as Text",
+        "category": "JSON Scope",
+        "icon": "$(go-to-file)"
+      },
+      {
+        "command": "jsonScope.search",
+        "title": "Search",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.jsonPath",
+        "title": "JSONPath Query",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.showTree",
+        "title": "Show Tree",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.showTable",
+        "title": "Show Table",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.copyPath",
+        "title": "Copy JSONPath",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.copyJsPath",
+        "title": "Copy JS Path",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.copyKey",
+        "title": "Copy Key",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.copyValue",
+        "title": "Copy Value",
+        "category": "JSON Scope"
+      }
+    ],
+    "menus": {
+      "webview/context": [
+        { "command": "jsonScope.copyPath", "when": "webviewSection == 'row'", "group": "copy@1" },
+        { "command": "jsonScope.copyJsPath", "when": "webviewSection == 'row'", "group": "copy@2" },
+        { "command": "jsonScope.copyKey", "when": "webviewSection == 'row' && hasKey", "group": "copy@3" },
+        { "command": "jsonScope.copyValue", "when": "webviewSection == 'row'", "group": "copy@4" }
+      ],
+      "commandPalette": [
+        { "command": "jsonScope.copyPath", "when": "false" },
+        { "command": "jsonScope.copyJsPath", "when": "false" },
+        { "command": "jsonScope.copyKey", "when": "false" },
+        { "command": "jsonScope.copyValue", "when": "false" }
+      ],
+      "editor/title": [
+        {
+          "command": "jsonScope.openWith",
+          "when": "resourceExtname =~ /\\.(json|geojson)$/ && activeEditor == workbench.editors.files.textFileEditor",
+          "group": "navigation"
+        },
+        {
+          "command": "jsonScope.openAsText",
+          "when": "activeCustomEditorId =~ /^jsonScope\\./",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "jsonScope.openWith",
+          "when": "resourceExtname =~ /\\.(json|geojson|jsonl|ndjson|jsonlines)$/",
+          "group": "navigation"
+        }
+      ]
+    },
+    "keybindings": [
+      {
+        "command": "jsonScope.search",
+        "key": "ctrl+f",
+        "mac": "cmd+f",
+        "when": "activeCustomEditorId =~ /^jsonScope\\./"
+      }
+    ],
+    "configuration": {
+      "title": "JSON Scope",
+      "properties": {
+        "jsonScope.defaultView": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "tree",
+            "table"
+          ],
+          "default": "auto",
+          "description": "Initial view: auto picks Table for arrays of objects, Tree otherwise."
+        },
+        "jsonScope.showStatusBar": {
+          "type": "boolean",
+          "default": true,
+          "description": "Show node count and file size in the status bar."
+        },
+        "jsonScope.suggestForLargeFiles": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer to open large JSON files in JSON Scope."
+        },
+        "jsonScope.largeFileMB": {
+          "type": "number",
+          "default": 5,
+          "minimum": 0,
+          "description": "Size in MB above which JSON Scope is suggested."
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run build",
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:perf": "vitest run --config vitest.perf.config.ts",
+    "test:int": "npm run build && tsc -p test/integration && node out/test/integration/runTest.js",
+    "package": "vsce package"
+  },
+  "dependencies": {
+    "@preact/signals": "^2.11.4",
+    "@vscode/codicons": "^0.0.46-24",
+    "jsonc-parser": "^3.3.1",
+    "jsonpath-plus": "^11.3.0",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "@types/node": "^26.6.11",
+    "@types/vscode": "1.90",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
+  }
+}

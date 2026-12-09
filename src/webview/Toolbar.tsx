@@ -1,0 +1,82 @@
+import { useEffect, useMemo, useState } from "preact/hooks";
+import { debounce, statsText } from "./query";
+import { clearQuery, focusQuery, hits, LARGE_BYTES, note, queryError, queryMode, runQuery, showTable, stats, tableTarget, view, type QueryMode } from "./state";
+
+const MODES: { mode: QueryMode; label: string; placeholder: string }[] = [
+  { mode: "search", label: "Search", placeholder: "Search keys and values" },
+  { mode: "regex", label: "Regex", placeholder: "Regular expression" },
+  { mode: "jsonpath", label: "JSONPath", placeholder: "$..Name, Enter to run" },
+];
+
+export function Toolbar() {
+  const [text, setText] = useState("");
+  const later = useMemo(() => debounce(runQuery, 250), []);
+  const mode = queryMode.value, m = MODES.find((x) => x.mode === mode)!, err = queryError.value, v = view.value, s = stats.value, h = hits.value;
+  const canTable = tableTarget() !== null;
+  // Each search scans the whole file: on large files only Enter runs it, so typing does not queue full scans.
+  const onEnterOnly = (s?.bytes ?? 0) > LARGE_BYTES;
+
+  useEffect(() => {
+    // Ctrl/Cmd+F inside the webview: the host keybinding may not see keys while the webview has focus.
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); focusQuery("search"); }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); later.cancel(); };
+  }, []);
+
+  const onInput = (q: string) => {
+    setText(q);
+    if (!q) { later.cancel(); clearQuery(); }
+    else if (queryMode.peek() !== "jsonpath" && !onEnterOnly) later(q);
+  };
+  const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Enter") { e.preventDefault(); later.cancel(); runQuery(text); }
+    else if (e.key === "Escape") {
+      e.preventDefault();
+      later.cancel();
+      setText("");
+      clearQuery();
+      view.value = "tree";
+    }
+  };
+  const onMode = (next: QueryMode) => {
+    queryMode.value = next;
+    later.cancel();
+    queryError.value = null;
+    if (text && next !== "jsonpath" && !onEnterOnly) runQuery(text);
+  };
+
+  return (
+    <header class="toolbar">
+      <div class="seg" role="group" aria-label="View">
+        <button type="button" aria-pressed={v === "tree"} onClick={() => { view.value = "tree"; }}>
+          <span class="codicon codicon-list-tree" aria-hidden="true" /> Tree
+        </button>
+        <button type="button" aria-pressed={v === "table"} disabled={!canTable} onClick={showTable}
+          title={canTable ? "Show as Table" : "Select an array to show it as a table"}>
+          <span class="codicon codicon-table" aria-hidden="true" /> Table
+        </button>
+        {h && (
+          <button type="button" aria-pressed={v === "results"} onClick={() => { view.value = "results"; }}>
+            <span class="codicon codicon-search" aria-hidden="true" /> Results ({h.total.toLocaleString("en-US")})
+          </button>
+        )}
+      </div>
+      <label class="sr-only" for="query-mode">Query mode</label>
+      <select id="query-mode" value={mode} onChange={(e) => onMode(e.currentTarget.value as QueryMode)}>
+        {MODES.map((x) => <option key={x.mode} value={x.mode}>{x.label}</option>)}
+      </select>
+      <div class="query">
+        <label class="sr-only" for="query">{m.label}</label>
+        <input id="query" type="text" spellcheck={false} autocomplete="off" value={text} placeholder={onEnterOnly && mode !== "jsonpath" ? "Press Enter to search" : m.placeholder}
+          aria-invalid={err !== null} aria-describedby={err !== null ? "query-error" : undefined}
+          onInput={(e) => onInput(e.currentTarget.value)} onKeyDown={onKeyDown} />
+        {err !== null && <div id="query-error" class="query-error" role="alert">{err}</div>}
+      </div>
+      {/* Always mounted: a live region added together with its text is often not announced. */}
+      <span class="note" role="status">{note.value}</span>
+      {s && <span class="stats">{statsText(s)}</span>}
+    </header>
+  );
+}

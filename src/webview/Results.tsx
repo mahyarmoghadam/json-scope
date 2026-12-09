@@ -1,0 +1,63 @@
+import { signal } from "@preact/signals";
+import { useEffect } from "preact/hooks";
+import type { HitList } from "../core/types";
+import { countText } from "./query";
+import { hits, reveal, searching } from "./state";
+import { useViewport } from "./viewport";
+import { keyAction, moveIndex, ROW_H } from "./virtual";
+
+// Module-level so that returning from the tree (Esc, "Results" button) keeps the selected hit.
+const sel = signal(0);
+let shown: HitList | null = null;
+
+export function Results() {
+  const list = hits.value, items = list?.items ?? [];
+  const cur = Math.min(sel.value, Math.max(0, items.length - 1));
+  const { ref, focusPending, onScroll, start, end, page } = useViewport(items.length, cur);
+
+  // New results start at the top; the same results shown again keep their selection (useViewport scrolls to it).
+  useEffect(() => {
+    if (list === shown) return;
+    shown = list;
+    sel.value = 0;
+    ref.current!.scrollTop = 0;
+  }, [list]);
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    const all = hits.peek()?.items ?? [], s = Math.min(sel.peek(), all.length - 1);
+    if (e.key === "Enter" && all[s]) { e.preventDefault(); return reveal(all[s].path); }
+    const a = keyAction(e.key, undefined), i = a && moveIndex(a, s, page, all.length);
+    if (i === null || i < 0) return;
+    e.preventDefault();
+    focusPending.current = true;
+    sel.value = i;
+  };
+
+  const rows = [];
+  for (let i = start; i < end; i++) {
+    const h = items[i];
+    rows.push(
+      <div key={i} role="option" data-index={i} class="row result" tabIndex={i === cur ? 0 : -1}
+        aria-selected={i === cur} aria-posinset={i + 1} aria-setsize={items.length}
+        // Read by VS Code's webview/context menu (package.json) and passed to the jsonScope.copy* commands.
+        data-vscode-context={JSON.stringify({ webviewSection: "row", path: h.path, hasKey: h.path.length > 0, preventDefaultContextMenuItems: true })}
+        onContextMenu={() => { sel.value = i; }}
+        onClick={() => { sel.value = i; reveal(h.path); }}>
+        <span class="key">{h.pathText}</span>
+        <span class="value">{h.snippet}</span>
+      </div>,
+    );
+  }
+
+  return (
+    <section class="results">
+      <p class="count-text" aria-live="polite">{searching.value ? "Searching…" : list ? countText(list) : ""}</p>
+      <div ref={ref} class="list" role="listbox" aria-label="Matches" tabIndex={cur >= start && cur < end ? -1 : 0}
+        onScroll={onScroll} onKeyDown={onKeyDown}>
+        <div class="spacer" style={{ height: `${items.length * ROW_H}px` }}>
+          <div class="window" style={{ transform: `translateY(${start * ROW_H}px)` }}>{rows}</div>
+        </div>
+      </div>
+    </section>
+  );
+}

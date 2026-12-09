@@ -1,0 +1,135 @@
+import { visit } from "jsonc-parser";
+import { parseDocument } from "../core/parse";
+import { MAX_ROWS, TreeModel } from "../core/tree";
+import { formatJsPath, formatJsonPath } from "../core/path";
+import { search } from "../core/search";
+import { runJsonPath } from "../core/jsonpath";
+import { cellOf, cellText, columnsOf, isTabular, tableView } from "../core/table";
+import type { FromWorker, ToWorker } from "../shared/protocol";
+import type { Seg } from "../core/types";
+
+/** First duplicate key in a JSON text, as a warning message (or null). */
+function findDuplicate(text: string): string | null {
+  const stack: Set<string>[] = [];
+  let msg: string | null = null;
+  visit(text, {
+    onObjectBegin: () => { stack.push(new Set()); },
+    onObjectEnd: () => { stack.pop(); },
+    onObjectProperty: (name, _o, _l, _sl, _sc, path) => {
+      const keys = stack[stack.length - 1];
+      if (msg === null && keys.has(name)) msg = `Duplicate key "${name}" at ${formatJsonPath(path())} (last value shown)`;
+      keys.add(name);
+    },
+  });
+  return msg;
+}
+
+const MB = 1024 * 1024;
+/** Above this the duplicate-key scan (a second full pass) is skipped: it would block the worker for seconds. */
+const DUP_SCAN_MAX_BYTES = 100 * MB;
+
+/** `copyMax`: longest text "copy" sends to the clipboard, in chars. */
+export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_000): (m: ToWorker) => void {
+  let root: unknown;
+  let tree: TreeModel | null = null;
+  let table: { arr: unknown[]; cols: string[] } | null = null;
+  let view: { key: string; idx: number[] } | null = null;
+
+  return (m) => {
+    // Load failures propagate (the webview shows its fatal view); later requests only warn.
+    if (m.t === "load") {
+      const bytes = new Uint8Array(m.bytes);
+      const r = parseDocument(bytes, m.kind);
+      tree = null; table = null; view = null;
+      if (!r.ok) { post({ t: "parseError", error: r.error, stats: r.stats }); return; }
+      root = r.root;
+      tree = new TreeModel(root, { lineKeys: m.kind === "jsonl" });
+      post({ t: "loaded", stats: r.stats, total: tree.length, tabularRoot: isTabular(root) });
+      if (m.kind === "json" && bytes.length <= DUP_SCAN_MAX_BYTES) {
+        const message = findDuplicate(new TextDecoder("utf-8").decode(bytes));
+        if (message) post({ t: "warn", message });
+      }
+      return;
+    }
+    if (!tree) return;
+    try {
+      request(tree, m);
+    } catch (e) {
+      post({ t: "warn", message: `JSON Scope: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  };
+
+  /** The value at `path` (own properties only), or with `col` the column of the object there, as a table cell shows it. */
+  function valueAt(path: Seg[], col?: string): [Seg[], unknown] {
+    const own = (o: unknown, k: Seg) => (o !== null && typeof o === "object" && Object.hasOwn(o, k) ? (o as Record<Seg, unknown>)[k] : undefined);
+    const v = path.reduce<unknown>(own, root);
+    if (col === undefined || (col === "value" && (v === null || typeof v !== "object" || Array.isArray(v)))) return [path, v];
+    return [[...path, col], Array.isArray(v) ? undefined : own(v, col)];
+  }
+
+  function request(tree: TreeModel, m: Exclude<ToWorker, { t: "load" }>): void {
+    switch (m.t) {
+      case "rows":
+        post({ t: "rows", req: m.req, start: m.start, rows: tree.rows(m.start, m.end), total: tree.length });
+        break;
+      case "ancestors":
+        post({ t: "ancestors", req: m.req, rows: tree.ancestorsOf(m.index) });
+        break;
+      case "toggle": {
+        const capped = tree.toggle(m.index, m.expand, m.deep);
+        post({ t: "changed", total: tree.length });
+        if (capped) post({ t: "warn", message: `Expanded the first ${MAX_ROWS.toLocaleString("en-US")} rows only.` });
+        break;
+      }
+      case "reveal": {
+        const i = tree.reveal(m.path);
+        post(i < 0 ? { t: "changed", total: tree.length } : { t: "changed", total: tree.length, focus: i });
+        break;
+      }
+      case "query":
+        try {
+          const hits = m.mode === "jsonpath" ? runJsonPath(root, m.q) : search(root, m.q, m.mode === "regex" ? { regex: true } : {});
+          post({ t: "results", req: m.req, hits });
+        } catch (e) {
+          post({ t: "queryError", req: m.req, message: e instanceof Error ? e.message : String(e) });
+        }
+        break;
+      case "copy": {
+        const [path, v] = "index" in m ? [tree.pathOf(m.index), tree.valueAt(m.index)] : valueAt(m.path, m.col);
+        if (v === undefined) { post({ t: "warn", message: "Nothing to copy here." }); break; }
+        let text: string;
+        try {
+          text = m.what === "path" ? formatJsonPath(path)
+            : m.what === "jspath" ? formatJsPath(path)
+            : m.what === "key" ? String(path.length ? path[path.length - 1] : "")
+            : typeof v === "string" ? v : JSON.stringify(v, null, 2);
+        } catch (e) {
+          if (!(e instanceof RangeError)) throw e; // "Invalid string length": longer than V8 allows
+          post({ t: "warn", message: "Value is too large to copy" });
+          break;
+        }
+        if (text.length > copyMax) post({ t: "warn", message: `Value is too large to copy (${(text.length / MB).toFixed(1)} MB)` });
+        else post({ t: "copyText", text });
+        break;
+      }
+      case "table": {
+        let v: unknown = root;
+        for (const s of m.path) v = v !== null && typeof v === "object" ? (v as Record<Seg, unknown>)[s] : undefined;
+        view = null;
+        if (!Array.isArray(v)) { table = null; post({ t: "tableMeta", path: m.path, columns: [], count: 0 }); break; }
+        table = { arr: v, cols: columnsOf(v) };
+        post({ t: "tableMeta", path: m.path, columns: table.cols, count: v.length });
+        break;
+      }
+      case "tableRows": {
+        if (!table) break;
+        const key = JSON.stringify([m.sort, m.filters]);
+        if (view?.key !== key) view = { key, idx: tableView(table.arr, table.cols, m.sort, m.filters) };
+        const { arr, cols } = table;
+        const sourceIndex = view.idx.slice(Math.max(0, m.start), Math.max(0, m.end));
+        post({ t: "tableRows", req: m.req, start: m.start, count: view.idx.length, sourceIndex, cells: sourceIndex.map((i) => cols.map((c) => cellText(cellOf(arr[i], c)))) });
+        break;
+      }
+    }
+  }
+}

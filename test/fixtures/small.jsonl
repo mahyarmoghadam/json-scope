@@ -1,0 +1,4 @@
+{"id": 1, "event": "start"}
+{"id": 2, "event": "tick"}
+{"id": 3, "event": oops}
+{"id": 4, "event": "stop"}

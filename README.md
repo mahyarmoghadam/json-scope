@@ -1,0 +1,102 @@
+# JSON Scope
+
+A fast, free and open-source JSON and JSONL viewer for VS Code that stays responsive on large files.
+
+At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON Scope opens such files in a virtual tree and table instead. Parsing runs off the UI thread, so the editor never freezes.
+
+<!-- screenshots: add tree.png, table.png -->
+
+## Features
+
+- **Tree view.** Virtualized, so only visible rows are drawn. Child counts (`{14}`, `[128]`), type-coloured values and a one-line preview of collapsed objects.
+- **Table view.** The default for JSONL, and available for any array of objects. Columns are the union of all keys. Click a header to sort, drag its edge to resize, and filter per column (`text`, `=x`, `!=x`, `>n`, `>=n`, `<n`, `<=n`). Invalid JSONL lines are flagged, never dropped.
+- **Search.** Matches keys and values, case-insensitive, with an optional regex mode. Each result shows its path, and selecting it reveals the node in the tree.
+- **JSONPath.** Recursive descent, slices, negative indexes, filters and regex. Filters run without JavaScript `eval`.
+- **Navigation and copy.** A clickable breadcrumb shows the selected path. You can copy the path (`$.orders[3].customer.name`), the JS path (`data.orders[3].customer.name`), the value or the key, from the bottom bar or by right-clicking a tree row, a search result or a table cell.
+- **Error view.** Invalid JSON is explained in plain English (trailing comma, single quotes, missing comma, comments and so on). It shows the line and column, the surrounding lines with a caret, and a **Go to error** button that opens the text editor at that spot.
+- **Large-file prompt.** When a big `.json` file opens as text, JSON Scope offers to open it in the viewer instead.
+- **Status bar.** Shows the node count and file size, for example `412,903 nodes · 24.6 MB`.
+- **Native look.** Uses VS Code theme colours and codicons, supports light, dark and high-contrast themes, and works fully from the keyboard.
+
+### Opening files
+
+- `.jsonl`, `.ndjson` and `.jsonlines` open in JSON Scope by default.
+- `.json` and `.geojson` open as text by default. To use JSON Scope for these, click the editor title button, choose **Open in JSON Scope** in the Explorer context menu, or run the command.
+- Run **JSON Scope: Open as Text** to switch back to the text editor at any time.
+
+## Commands
+
+| Command | |
+|---|---|
+| JSON Scope: Open in JSON Scope | Opens the current or selected file in the viewer |
+| JSON Scope: Open File… | Picks a file and opens it in the viewer |
+| JSON Scope: Open as Text | Reopens the file in the text editor |
+| JSON Scope: Search | Focuses the query bar in search mode |
+| JSON Scope: JSONPath Query | Focuses the query bar in JSONPath mode |
+| JSON Scope: Show Tree / Show Table | Switches the view |
+
+## Keyboard
+
+| Key | Action |
+|---|---|
+| `Ctrl+F` / `Cmd+F` | Focus the query bar |
+| `Enter` (query bar) | Run the query. Search also runs as you type, except on files over 100 MB. |
+| `Esc` (query bar) | Clear the query and return to the tree |
+| `Esc` (tree) | Return to the search results (also the **Results** button in the toolbar) |
+| `↑` `↓` | Move the selection |
+| `←` `→` | Collapse or go to the parent; expand or go to the first child |
+| `Enter` | Expand or collapse the node. In results and the table, reveal the row in the tree. |
+| `*` | Expand the whole subtree |
+| `Home` `End` `PageUp` `PageDown` | Jump through the list |
+| `Ctrl+C` / `Cmd+C` | Copy the selected value |
+| `←` `→` on a column edge | Resize a table column |
+
+## Settings
+
+| Setting | Default | Description |
+|---|---|---|
+| `jsonScope.defaultView` | `auto` | The first view to show. `auto` picks Table for arrays of objects and Tree otherwise. You can also choose `tree` or `table`. |
+| `jsonScope.showStatusBar` | `true` | Show the node count and file size in the status bar. |
+| `jsonScope.suggestForLargeFiles` | `true` | Offer to open large `.json` files in JSON Scope. |
+| `jsonScope.largeFileMB` | `5` | The size in MB above which JSON Scope is suggested. |
+
+## Size limits
+
+| File size | Support |
+|---|---|
+| Up to ~100 MB | Everything works. A 20 MB file with about 240,000 nodes opens to an interactive tree in under a second. |
+| 100–500 MB | Browsing, search, copy and the table work; search runs when you press Enter. Broad JSONPath queries (such as `$..*`) and Expand all may be slow or run out of memory; Expand all asks for confirmation first. |
+| Over 500 MB | Not supported. You get a clear "too large" message with the file size, not a crash. |
+
+Reference machine: a laptop with 16 GB RAM. The whole file is held in memory and parsed in a worker.
+
+## Limitations
+
+- v0.1 is read-only.
+- The view does not refresh when the file changes on disk. Close and reopen it.
+- `.jsonl`, `.ndjson` and `.jsonlines` files open in JSON Scope by default. To use the text editor, run **Reopen Editor With…**, or set `workbench.editorAssociations`.
+- A file whose top level has more than about 1.5 million items or lines cannot be scrolled to the end. Expand all stops after 1,000,000 rows.
+
+## Privacy
+
+No network requests. No telemetry. Your files never leave your machine.
+
+## Coming soon
+
+**v0.2: editing**
+- Edit values inline, delete keys and items, rename keys, add properties and items.
+- Saving changes only the edited text, so your formatting and key order stay as they were.
+- Undo and redo, and hot-exit backup.
+- Reload from disk, with a file watcher.
+- Format, Minify and Sort Keys.
+
+**v0.3: tools**
+- jq queries.
+- Compare two JSON files.
+- Export a table as CSV.
+- JWT and Base64 decoder.
+- A sidebar with recent files.
+
+## License
+
+[MIT](LICENSE). Bundled third-party software and the Codicons font are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).

@@ -1,0 +1,32 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+      - name: Integration tests (VS Code stable)
+        run: xvfb-run -a npm run test:int
+        env:
+          VSCODE_TEST_VERSION: stable
+      - name: Integration tests (VS Code 1.90.0, minimum engine)
+        run: xvfb-run -a npm run test:int
+        env:
+          VSCODE_TEST_VERSION: 1.90.0
+      - run: npx vsce package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vsix
+          path: "*.vsix"

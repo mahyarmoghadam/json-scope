@@ -1,0 +1,12 @@
+export type Seg = string | number;
+export interface ExplainedError { message: string; line: number; column: number; context: { line: number; text: string }[] }
+export type JsonKind = "json" | "jsonl";
+export interface InvalidLine { invalid: true; line: number; raw: string; error: string }
+export interface Stats { bytes: number; nodes: number; parseMs: number; lines?: number; invalidLines?: number }
+export type ParseResult =
+  | { ok: true; root: unknown; stats: Stats }
+  | { ok: false; error: ExplainedError; stats: Stats };
+export type ValueType = "object" | "array" | "string" | "number" | "boolean" | "null" | "invalid";
+export interface Row { index: number; depth: number; key: Seg | null; type: ValueType; preview: string; childCount: number; expanded: boolean }
+export interface Hit { path: Seg[]; pathText: string; key: Seg | null; snippet: string }
+export interface HitList { items: Hit[]; total: number; capped: boolean }

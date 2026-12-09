@@ -1,0 +1,86 @@
+import * as vscode from "vscode";
+import type { CopyTarget, ToWebview } from "../shared/protocol";
+import { asked, JsonScopeEditorProvider, MB, openAsText } from "./provider";
+
+type CommandName = Extract<ToWebview, { t: "command" }>["name"];
+
+function activeTabUri(): vscode.Uri | undefined {
+  const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+  return input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom ? input.uri : undefined;
+}
+
+async function openWith(uri?: vscode.Uri): Promise<void> {
+  const target = uri instanceof vscode.Uri ? uri : activeTabUri();
+  if (target) await vscode.commands.executeCommand("vscode.openWith", target, "jsonScope.viewer");
+}
+
+async function suggestForLargeFile(tab: vscode.Tab): Promise<void> {
+  if (!(tab.input instanceof vscode.TabInputText) || !/\.(json|geojson)$/i.test(tab.input.uri.path)) return;
+  const { uri } = tab.input;
+  const config = vscode.workspace.getConfiguration("jsonScope");
+  if (asked.has(uri.toString()) || !config.get<boolean>("suggestForLargeFiles", true)) return;
+  const { size } = await vscode.workspace.fs.stat(uri);
+  if (size <= config.get<number>("largeFileMB", 5) * MB || asked.has(uri.toString())) return;
+  asked.add(uri.toString());
+  const choice = await vscode.window.showInformationMessage(
+    `This JSON file is ${(size / MB).toFixed(1)} MB. Open it in JSON Scope?`,
+    "Open in JSON Scope",
+    "Don't ask again",
+  );
+  if (choice === "Open in JSON Scope") await openWith(uri);
+  else if (choice === "Don't ask again") await config.update("suggestForLargeFiles", false, vscode.ConfigurationTarget.Global);
+}
+
+/** The right-clicked row's data-vscode-context (from the webview, so checked): a tree row index, or a path (+ table column). */
+function copyTarget(ctx: unknown): CopyTarget | null {
+  const c = (ctx ?? {}) as { index?: unknown; path?: unknown; col?: unknown };
+  const isIndex = (n: unknown): n is number => Number.isInteger(n) && (n as number) >= 0;
+  if (isIndex(c.index)) return { index: c.index };
+  if (!Array.isArray(c.path) || !c.path.every((s) => typeof s === "string" || isIndex(s))) return null;
+  return typeof c.col === "string" ? { path: c.path, col: c.col } : { path: c.path };
+}
+
+const COPY_COMMANDS = { path: "jsonScope.copyPath", jspath: "jsonScope.copyJsPath", key: "jsonScope.copyKey", value: "jsonScope.copyValue" } as const;
+
+export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvider {
+  const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
+  const provider = new JsonScopeEditorProvider(context.extensionUri, status);
+  const options = { webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: false };
+  const toWebview = (name: CommandName) => () => provider.post({ t: "command", name });
+
+  context.subscriptions.push(
+    status,
+    vscode.window.registerCustomEditorProvider("jsonScope.lines", provider, options),
+    vscode.window.registerCustomEditorProvider("jsonScope.viewer", provider, options),
+    vscode.commands.registerCommand("jsonScope.openWith", openWith),
+    vscode.commands.registerCommand("jsonScope.openFile", async () => {
+      const [uri] = (await vscode.window.showOpenDialog({
+        canSelectMany: false,
+        filters: { "JSON / JSONL": ["json", "geojson", "jsonl", "ndjson", "jsonlines"] },
+      })) ?? [];
+      if (uri) await openWith(uri);
+    }),
+    vscode.commands.registerCommand("jsonScope.openAsText", async (uri?: vscode.Uri) => {
+      const target = uri instanceof vscode.Uri ? uri : provider.active && provider.panels.get(provider.active);
+      if (target) await openAsText(target);
+    }),
+    ...(["path", "jspath", "key", "value"] as const).map((what) =>
+      vscode.commands.registerCommand(COPY_COMMANDS[what], (ctx?: unknown) => {
+        const target = copyTarget(ctx);
+        if (target) provider.post({ t: "copyRow", what, ...target });
+      })),
+    vscode.commands.registerCommand("jsonScope.search", toWebview("search")),
+    vscode.commands.registerCommand("jsonScope.jsonPath", toWebview("jsonpath")),
+    vscode.commands.registerCommand("jsonScope.showTree", toWebview("tree")),
+    vscode.commands.registerCommand("jsonScope.showTable", toWebview("table")),
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration("jsonScope.showStatusBar")) provider.updateStatus();
+    }),
+    vscode.window.tabGroups.onDidChangeTabs((e) => {
+      for (const tab of e.opened) suggestForLargeFile(tab).catch(() => undefined); // non-file schemes cannot be stat'ed
+    }),
+  );
+  return provider;
+}
+
+export function deactivate(): void {}

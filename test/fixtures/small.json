@@ -1,0 +1,10 @@
+{
+  "result": {
+    "items": [
+      { "id": 1, "name": "Alpha", "price": 9.5, "active": true, "tags": ["a", "b"] },
+      { "id": 2, "name": "Beta", "price": 12, "active": false, "tags": [] },
+      { "id": 3, "name": "Gamma", "price": null, "active": true, "tags": ["c"] }
+    ]
+  },
+  "s": "ok"
+}
