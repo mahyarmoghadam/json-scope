@@ -7,6 +7,12 @@ const hasBom = (b: Uint8Array) => b[0] === 0xef && b[1] === 0xbb && b[2] === 0xb
 const decode = (b: Uint8Array) => new TextDecoder("utf-8").decode(b); // drops a BOM
 
 /**
+ * A hot-exit backup's id: where it is, and the file's mtime when its text was read, so Save after a restart still
+ * asks if the file changed while VS Code was closed.
+ */
+export const backupId = (file: vscode.Uri, mtime: number): string => JSON.stringify({ file: file.toString(), mtime });
+
+/**
  * A file open in JSON Scope. Browsing never holds its text here (the webview gets the bytes); the text is read on the
  * first edit, or comes from a hot-exit backup, and then holds the unsaved edits until the document closes.
  */
@@ -16,7 +22,7 @@ export class JsonScopeDocument implements vscode.CustomDocument {
   viewType = "";
   bom = false;
   text: string | null = null;
-  /** The file's mtime when `text` was read from it; 0 when `text` came from a backup (no overwrite check then). */
+  /** The file's mtime when `text` was read from it (kept across a hot-exit backup); 0 until then. */
   mtime = 0;
   private loading: Promise<string> | null = null;
 
@@ -27,9 +33,11 @@ export class JsonScopeDocument implements vscode.CustomDocument {
   static async create(uri: vscode.Uri, backupId?: string): Promise<JsonScopeDocument> {
     const doc = new JsonScopeDocument(uri);
     if (backupId) {
-      const bytes = await vscode.workspace.fs.readFile(vscode.Uri.parse(backupId));
+      const { file, mtime } = JSON.parse(backupId) as { file: string; mtime: number };
+      const bytes = await vscode.workspace.fs.readFile(vscode.Uri.parse(file));
       doc.bom = hasBom(bytes);
       doc.text = decode(bytes);
+      doc.mtime = mtime;
     }
     return doc;
   }
@@ -65,5 +73,8 @@ export class JsonScopeDocument implements vscode.CustomDocument {
     this.mtime = 0;
   }
 
-  dispose(): void {}
+  /** The document closed: let its text (up to hundreds of MB) be freed. */
+  dispose(): void {
+    this.forget();
+  }
 }

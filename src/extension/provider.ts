@@ -4,7 +4,7 @@ import { jsonError } from "../core/edit";
 import { formatJsonPath } from "../core/path";
 import type { Seg, Stats } from "../core/types";
 import type { FromWebview, ToWebview } from "../shared/protocol";
-import { JsonScopeDocument, kindOf } from "./document";
+import { backupId, JsonScopeDocument, kindOf } from "./document";
 import { getHtml } from "./html";
 
 export const MB = 1024 * 1024;
@@ -56,8 +56,8 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
 
   private readonly changed = new vscode.EventEmitter<vscode.CustomDocumentEditEvent<JsonScopeDocument>>();
   readonly onDidChangeCustomDocument = this.changed.event;
-  /** Per document, the edit in progress: edits run one after another, in the order they arrived. */
-  private readonly queue = new Map<JsonScopeDocument, Promise<unknown>>();
+  /** Per document, the last queued change: edits, undos and redos run one after another, in the order they arrived. */
+  private readonly queue = new WeakMap<JsonScopeDocument, Promise<unknown>>();
 
   /** Asked before Save overwrites a file that changed on disk since JSON Scope read it (replaceable in tests). */
   confirmOverwrite = async (uri: vscode.Uri): Promise<boolean> =>
@@ -78,26 +78,33 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
    * Throws with a message for the user when `json` is invalid or nothing is at `path`.
    */
   edit(doc: JsonScopeDocument, path: Seg[], json: string): Promise<void> {
-    const run = async () => {
+    return this.enqueue(doc, async () => {
       const err = jsonError(json);
       if (err) throw new Error(`Not valid JSON: ${err}`);
-      const r = makeEdit(await doc.ensureText(), doc.kind, path, json);
+      await doc.ensureText();
+      const r = makeEdit(doc.text!, doc.kind, path, json);
       if (!r) throw new Error("That value is no longer in the file. Was it changed outside JSON Scope?");
       doc.text = applyRecord(doc.text!, r, "redo");
       this.changed.fire({
         document: doc, label: `Edit ${formatJsonPath(path)}`,
-        undo: () => this.step(doc, r, "undo"), redo: () => this.step(doc, r, "redo"),
+        undo: () => this.enqueue(doc, () => this.step(doc, r, "undo")),
+        redo: () => this.enqueue(doc, () => this.step(doc, r, "redo")),
       });
       this.postTo(doc, { t: "edited", path, json, line: r.line });
-    };
-    const done = (this.queue.get(doc) ?? Promise.resolve()).then(run);
+    });
+  }
+
+  /** Runs `change` after the document's earlier changes; each one reads `doc.text` only once it runs. */
+  private enqueue<T>(doc: JsonScopeDocument, change: () => Promise<T>): Promise<T> {
+    const done = (this.queue.get(doc) ?? Promise.resolve()).then(change);
     this.queue.set(doc, done.catch(() => undefined));
     return done;
   }
 
   /** Undo or redo `r`, then show the value now at its path. Refused if the text there is no longer what `r` expects. */
   private async step(doc: JsonScopeDocument, r: EditRecord, dir: "undo" | "redo"): Promise<void> {
-    const text = await doc.ensureText(), [from, to] = dir === "undo" ? [r.newText, r.oldText] : [r.oldText, r.newText];
+    await doc.ensureText();
+    const text = doc.text!, [from, to] = dir === "undo" ? [r.newText, r.oldText] : [r.oldText, r.newText];
     if (!text.startsWith(from, r.offset)) {
       void vscode.window.showWarningMessage(`JSON Scope: can't ${dir} "Edit ${formatJsonPath(r.path)}": that part of the file has changed.`);
       return;
@@ -127,7 +134,7 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
 
   async backupCustomDocument(doc: JsonScopeDocument, context: vscode.CustomDocumentBackupContext): Promise<vscode.CustomDocumentBackup> {
     await doc.write(context.destination);
-    return { id: context.destination.toString(), delete: () => { vscode.workspace.fs.delete(context.destination).then(undefined, () => undefined); } };
+    return { id: backupId(context.destination, doc.mtime), delete: () => { vscode.workspace.fs.delete(context.destination).then(undefined, () => undefined); } };
   }
 
   /**

@@ -252,6 +252,55 @@ const tests: [string, () => Promise<void>][] = [
     await waitFor(() => !isDirty(uri), "saved");
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   }],
+  ["undo/redo after the text was unloaded run one at a time, in order with edits", async () => {
+    const uri = tempFile("l.json", smallJson()), original = smallJson();
+    const { p, doc } = await openDoc(uri);
+    const events: { undo(): Promise<void>; redo(): Promise<void> }[] = [];
+    const sub = p.onDidChangeCustomDocument((e: (typeof events)[number]) => events.push(e));
+    try {
+      await p.edit(doc, ["s"], '"a"');
+      await p.edit(doc, ["result", "items", 0, "name"], '"B"');
+      await p.saveCustomDocument(doc, token());
+      doc.forget(); // as after Revert File: the next step reads the file again
+      // Two undos at once: both must land, not the second overwriting the first.
+      await Promise.all([events[1].undo(), events[0].undo()]);
+      assert.strictEqual(doc.text, original);
+      // An edit racing an undo is applied to the undone text (state on disk = A only, as after saving it and reverting).
+      await p.saveCustomDocument(doc, token());
+      await events[0].redo();
+      await p.saveCustomDocument(doc, token());
+      doc.forget();
+      await Promise.all([events[0].undo(), p.edit(doc, ["result", "items", 1, "name"], '"Z"')]);
+      const v = JSON.parse(doc.text);
+      assert.strictEqual(v.s, "ok");
+      assert.strictEqual(v.result.items[1].name, "Z");
+    } finally {
+      sub.dispose();
+    }
+    await discard(uri);
+  }],
+  ["closing the editor releases the document's text", async () => {
+    const uri = tempFile("m.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    await p.edit(doc, ["s"], '"x"');
+    await waitFor(() => isDirty(uri), "dirty");
+    await vscode.workspace.save(uri);
+    await waitFor(() => !isDirty(uri), "clean");
+    assert.ok(doc.text !== null);
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await waitFor(() => doc.text === null, "the text to be released");
+  }],
+  ["a backup keeps the file's mtime, so Save after a restart still asks if the file changed", async () => {
+    const uri = tempFile("n.json", smallJson()), dest = tempFile("n.backup", "");
+    const { p, doc } = await openDoc(uri);
+    await p.edit(doc, ["s"], '"unsaved"');
+    const backup = await p.backupCustomDocument(doc, { destination: dest }, token());
+    const restored = await p.openCustomDocument(uri, { backupId: backup.id, untitledDocumentData: undefined }, token());
+    p.documents.set(uri.toString(), doc);
+    assert.ok(doc.mtime > 0);
+    assert.strictEqual(restored.mtime, doc.mtime);
+    await discard(uri);
+  }],
 ];
 
 export async function run(): Promise<void> {
