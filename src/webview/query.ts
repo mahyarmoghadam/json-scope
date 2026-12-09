@@ -30,6 +30,13 @@ export function matchParts(text: string, re: RegExp | null): { text: string; hit
   return out;
 }
 
+type Keys = Pick<KeyboardEvent, "ctrlKey" | "metaKey" | "keyCode">;
+// By key code, as VS Code's webview does: `key` is "я" or "ظ" for Ctrl+Z on Russian or Persian layouts.
+/** Ctrl/Cmd+Z or Ctrl/Cmd+Y (with or without Shift): undo or redo. */
+export const isUndoRedoKey = (e: Keys): boolean => (e.ctrlKey || e.metaKey) && (e.keyCode === 90 || e.keyCode === 89);
+/** Ctrl/Cmd+S. */
+export const isSaveKey = (e: Keys): boolean => (e.ctrlKey || e.metaKey) && e.keyCode === 83;
+
 const plural = (n: number, one: string) => `${fmt(n)} ${n === 1 ? one : `${one}s`}`;
 
 /** Value panel header, e.g. "string · JSON · 2,481 chars", "array · 1,200 items · first 100 rows". */

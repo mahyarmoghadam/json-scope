@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "preact/hooks";
 import { formatJsonPath } from "../core/path";
 import type { PanelTable, Seg } from "../core/types";
-import { jsonTokens, panelMeta } from "./query";
+import { isSaveKey, jsonTokens, panelMeta } from "./query";
 import { CellEditor } from "./Table";
 import { panelEdit, panelMode, panelOpen, panelValue, requestValue, reveal, saveEdit, startEdit, toWorker, valueTarget, version, type PanelEdit } from "./state";
 
@@ -79,7 +79,7 @@ function Editor({ e }: { e: PanelEdit }) {
   useLayoutEffect(sync, [tokens]); // typing can scroll the textarea without a scroll event reaching us first
   const onKeyDown = (k: KeyboardEvent) => {
     if (k.key === "Enter" && (k.ctrlKey || k.metaKey)) { k.preventDefault(); saveEdit(); }
-    else if ((k.ctrlKey || k.metaKey) && k.key.toLowerCase() === "s") { k.preventDefault(); k.stopPropagation(); saveEdit(true); }
+    else if (isSaveKey(k)) { k.preventDefault(); k.stopPropagation(); saveEdit(true); }
     else if (k.key === "Escape") { k.preventDefault(); panelEdit.value = null; }
   };
   return (

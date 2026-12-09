@@ -1,6 +1,7 @@
 import { render } from "preact";
 import type { FromWebview, ToWebview } from "../shared/protocol";
 import { App } from "./App";
+import { isUndoRedoKey } from "./query";
 import { attachWorker, fail, onHost, setHost } from "./state";
 import "./styles.css";
 
@@ -13,7 +14,7 @@ render(<App />, document.body.appendChild(document.createElement("div")));
 // Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z in a text box undo the typing only: stopped before VS Code's webview key handler
 // (on window) can turn them into an undo of the document. The browser's own undo still runs (no preventDefault).
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && /^[zy]$/i.test(e.key) && (e.target as Element).matches?.("input, textarea")) e.stopPropagation();
+  if (isUndoRedoKey(e) && (e.target as Element).matches?.("input, textarea")) e.stopPropagation();
 }, true);
 
 // The webview CSP only allows blob: workers, so load the bundled worker source into a Blob.

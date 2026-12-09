@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
-import { ariaSort, clampWidth, debounce, invalidLineError, nextSort } from "./query";
+import { ariaSort, clampWidth, debounce, invalidLineError, isSaveKey, nextSort } from "./query";
 import { kind, panelEdit, requestTableWindow, reveal, saveEdit, startCellEdit, table, tableCache, tableCol, tableCount, tableFilters, tableSel as sel, tableSort, version, type PanelEdit } from "./state";
 import { useViewport } from "./viewport";
 import { keyAction, moveIndex, ROW_H } from "./virtual";
@@ -34,7 +34,7 @@ export function CellEditor({ e }: { e: PanelEdit }) {
       onKeyDown={(k) => {
         if (k.key === "Enter") done(k, true);
         else if (k.key === "Escape") done(k, false);
-        else if ((k.ctrlKey || k.metaKey) && k.key.toLowerCase() === "s") done(k, true, true);
+        else if (isSaveKey(k)) done(k, true, true);
       }}
       onDblClick={(x) => x.stopPropagation()} />
   );
