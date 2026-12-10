@@ -12,6 +12,7 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 - **Table view.** The default for JSONL, and available for any array of objects. Columns are the union of all keys. Click a header to sort, drag its edge to resize, and filter per column (`text`, `=x`, `!=x`, `>n`, `>=n`, `<n`, `<=n`). Invalid JSONL lines are flagged, never dropped.
 - **Value panel.** Shows the full value of the selected row, cell or result below the view: arrays as a table (or JSON), objects as coloured JSON, text wrapped with real line breaks. JSON stored inside a string is shown formatted. **Open** puts the whole value in an editor tab.
 - **Editing.** Change a value from the value panel (**Edit**), or double-click a table cell (or press `F2`). Applying an edit marks the tab as unsaved (●), like any editor; `Ctrl+S` saves. Saving writes only the changed values; the rest of the file keeps its formatting, line endings and BOM. `Ctrl+Z` / `Ctrl+Y` undo and redo edits, also past a save. **Revert File** drops unsaved edits, and unsaved edits survive a restart of VS Code. Invalid JSON is refused, and an invalid JSONL line can be fixed in place. **Open as Text** asks to save unsaved edits first, and saving asks before overwriting a file that changed on disk.
+- **Delete, rename and add.** Right-click a row (tree or search results) for **Delete**, **Rename Key…**, **Add Property…** and **Add Item…**, or a table row for **Delete Row** and **Add Row…**; top-level rows also have **Add at Top Level…** (**Add Line…** in JSONL). Keys: `Delete`, `F2` (rename, in the tree) and `Insert` (on a value, adds to its parent). Rename and Add ask in VS Code's input box; the value must be valid JSON. New members go at the end of their object or array. Only that spot of the file changes, even in very large files, with no re-parse: the tree, the table (its sort and filters too), search results and the selection follow at once. Each one is a single undo step.
 - **Auto-reload.** When the file changes on disk (an API response regenerated, say), the view reloads and keeps your place: expanded nodes, the selected node, the table with its sort and filters, and your search. With unsaved edits it asks first: **Reload** drops them, **Keep Mine** keeps them; saving still asks before overwriting.
 - **Search.** Matches keys and values, case-insensitive, with an optional regex mode. Each result shows its path, with the match highlighted. Click a result or move with `↑` `↓` to see its value in the value panel; the tree icon, double-click or `Enter` reveals it in the tree.
 - **JSONPath.** Recursive descent, slices, negative indexes, filters and regex. Filters run without JavaScript `eval`.
@@ -53,6 +54,9 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 | `Home` `End` `PageUp` `PageDown` | Jump through the list |
 | `Ctrl+C` / `Cmd+C` | Copy the selected value |
 | `←` `→` on a column edge | Resize a table column |
+| `Delete` | Delete the selected node (in the table, the row) |
+| `F2` (tree) | Rename the selected key |
+| `Insert` | Add a property or item to the selected object or array (on a value, to its parent; in the table, a row) |
 | `F2` (table) / double-click a cell | Edit the selected cell. `Enter` applies, `Esc` cancels. Values with line breaks open in the value panel. |
 | `Ctrl+Enter` / `Esc` (value panel editor) | Apply the edit / cancel |
 | `Ctrl+S` / `Cmd+S` | Save the file. In an open editor, apply the edit first. |
@@ -79,7 +83,6 @@ Reference machine: a laptop with 16 GB RAM. The whole file is held in memory and
 
 ## Limitations
 
-- Search results are not refreshed after an edit. Search again.
 - `.jsonl`, `.ndjson` and `.jsonlines` files open in JSON Scope by default. To use the text editor, run **Reopen Editor With…**, or set `workbench.editorAssociations`.
 - A file whose top level has more than about 1.5 million items or lines cannot be scrolled to the end. Expand all stops after 1,000,000 rows.
 
@@ -90,7 +93,6 @@ No network requests. No telemetry. Your files never leave your machine.
 ## Coming soon
 
 **Editing**
-- Delete keys and items, rename keys, add properties and items.
 - Format, Minify and Sort Keys.
 
 **v0.3: tools**
