@@ -90,3 +90,28 @@ describe("TreeModel", () => {
     expect(t.ancestorsOf(200_000).map(r => [r.index, r.key])).toEqual([[0, "big"], [200_000, 199_999]]);
   });
 });
+
+describe("keeping expanded nodes across a reload", () => {
+  const keys = (t: TreeModel) => new Set(t.expandedPaths().map((p) => JSON.stringify(p)));
+  const old = () => {
+    const t = new TreeModel({ a: { b: { c: 1 } }, x: [1, { y: 2 }] });
+    t.reveal(["a", "b", "c"]); // expands a and a.b
+    t.reveal(["x", 1, "y"]); // expands x and x[1]
+    return t;
+  };
+
+  test("restoreExpanded re-expands existing paths", () => {
+    expect(old().expandedPaths()).toEqual([["a"], ["a", "b"], ["x"], ["x", 1]]);
+    const t = new TreeModel({ a: { b: { c: 9 } }, x: [1] });
+    expect(t.restoreExpanded(keys(old()), 1e6)).toBe(false);
+    expect(t.expandedPaths()).toEqual([["a"], ["a", "b"], ["x"]]); // x[1] is gone
+    expect(t.length).toBe(5); // a, b, c, x, x[0]
+  });
+
+  test("restoreExpanded respects the limit", () => {
+    const t = new TreeModel({ a: { b: { c: 9 } }, x: [1] });
+    expect(t.restoreExpanded(keys(old()), 3)).toBe(true);
+    expect(t.expandedPaths()).toEqual([["a"]]);
+    expect(t.length).toBe(3);
+  });
+});

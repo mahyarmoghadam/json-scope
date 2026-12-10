@@ -86,6 +86,40 @@ export class TreeModel {
     return capped;
   }
 
+  /** Paths of the expanded containers, parents before children (pre-order): what a reload re-expands. */
+  expandedPaths(): Seg[][] {
+    const out: Seg[][] = [];
+    for (let i = 0; i < this.entries.length; i++) {
+      if (this.entries[i].expanded && childCountOf(this.entries[i].value) > 0) out.push(this.pathOf(i));
+    }
+    return out;
+  }
+
+  /**
+   * On a freshly built model: expands every container whose path (as JSON.stringify(path)) is in `paths`, in one
+   * pre-order pass. A container whose children would take the rows past `limit` stays closed (true = some did).
+   */
+  restoreExpanded(paths: Set<string>, limit: number): boolean {
+    let count = this.entries.length, capped = false;
+    const out: Entry[] = [];
+    const stack: { level: Entry[]; pos: number; path: Seg[] }[] = [{ level: this.entries, pos: 0, path: [] }];
+    while (stack.length) {
+      const top = stack[stack.length - 1];
+      if (top.pos >= top.level.length) { stack.pop(); continue; }
+      const e = top.level[top.pos++], n = childCountOf(e.value);
+      out.push(e);
+      if (n === 0 || e.seg === null) continue;
+      const path = top.path.concat(e.seg);
+      if (!paths.has(JSON.stringify(path))) continue;
+      if (count + n > limit) { capped = true; continue; }
+      count += n;
+      e.expanded = true;
+      stack.push({ level: this.children(e), pos: 0, path });
+    }
+    this.entries = out;
+    return capped;
+  }
+
   private row(i: number): Row {
     const e = this.entries[i], type = typeOf(e.value);
     return {
