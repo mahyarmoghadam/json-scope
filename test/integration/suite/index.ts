@@ -722,6 +722,18 @@ const tests: [string, () => Promise<void>][] = [
     p.reformatPrompt.where = keep;
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   }],
+  ["reformat: a revert while the thread runs drops its result quietly", async () => {
+    const uri = tempFile("f6.json", '{"b": 1}');
+    const { p, doc } = await openDoc(uri);
+    const { where } = p.reformatPrompt, reformatted = p.reformatted;
+    p.reformatPrompt.where = async () => false;
+    p.reformatted = async () => { await p.revertCustomDocument(doc); return '{"b":1}'; };
+    await p.reformat(doc, "minify"); // no "Cannot read properties of null"
+    assert.ok(!isDirty(uri));
+    p.reformatPrompt.where = where;
+    p.reformatted = reformatted;
+    await discard(uri);
+  }],
   ["reformat: commands are registered and shown only in JSON Scope editors", async () => {
     const all = await vscode.commands.getCommands(true);
     const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;

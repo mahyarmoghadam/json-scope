@@ -5,7 +5,7 @@ import { applyRecord, makeEdit, recordOf, type EditRecord } from "../core/docume
 import { jsonError } from "../core/edit";
 import type { How } from "../core/format";
 import { formatJsonPath } from "../core/path";
-import type { JsonKind, Seg, Stats } from "../core/types";
+import type { Seg, Stats } from "../core/types";
 import type { FromWebview, OpName, OpTarget, ToWebview } from "../shared/protocol";
 import { backupId, JsonScopeDocument, kindOf } from "./document";
 import { getHtml } from "./html";
@@ -204,7 +204,7 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     if (toTab === undefined) return;
     if (toTab) {
       const text = await this.enqueue(doc, async () => { await doc.ensureText(); return doc.text!; });
-      const out = await this.reformatted(text, doc.kind, how, title);
+      const out = await this.reformatted(doc, text, how, title);
       if (out === null) return;
       const tab = await vscode.workspace.openTextDocument({ content: out, language: doc.kind === "json" || how === "format" ? "json" : "plaintext" });
       await vscode.window.showTextDocument(tab, { preview: false });
@@ -213,8 +213,9 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     // In the queue for its whole run: the text cannot change under it, and later edits wait for it.
     return this.enqueue(doc, async () => {
       await doc.ensureText();
-      const text = doc.text!, out = await this.reformatted(text, doc.kind, how, title);
-      if (out === null) return;
+      const text = doc.text!, out = await this.reformatted(doc, text, how, title);
+      // Cancelled, or the text was dropped meanwhile (Revert File, Reload, the tab closed): the result is for a text gone.
+      if (out === null || doc.text !== text) return;
       if (out === text) { void vscode.window.showInformationMessage(`JSON Scope: ${title}: nothing to change.`); return; }
       // The undo record keeps the text before: one more copy of the file in memory while it is on the undo stack.
       this.record(doc, { path: [], offset: 0, oldText: text, newText: out, gen: doc.generation, label: title, whole: how === "sort" ? "reload" : "same" });
@@ -222,18 +223,19 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     });
   }
 
-  /** reformatText in a thread, under a cancellable progress notification; null if cancelled. */
-  private reformatted(text: string, kind: JsonKind, how: How, title: string): Thenable<string | null> {
+  /** reformatText of `doc`'s `text` in a thread, under a cancellable progress notification; null if cancelled or the tab closed. */
+  private reformatted(doc: JsonScopeDocument, text: string, how: How, title: string): Thenable<string | null> {
     const editor = vscode.workspace.getConfiguration("editor", { languageId: "json" });
     const indent = editor.get<boolean>("insertSpaces", true) ? " ".repeat(editor.get<number>("tabSize", 4)) : "\t";
     return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `JSON Scope: ${title}…`, cancellable: true }, (_, token) =>
       new Promise<string | null>((resolve, reject) => {
         const thread = new Worker(vscode.Uri.joinPath(this.extensionUri, "dist", "reformat.js").fsPath);
-        const end = () => void thread.terminate();
+        const closed = this.panelOf(doc)?.onDidDispose(() => { end(); resolve(null); });
+        const end = () => { closed?.dispose(); void thread.terminate(); };
         token.onCancellationRequested(() => { end(); resolve(null); });
         thread.once("message", (m: { text?: string; error?: string }) => { end(); if (m.error === undefined) resolve(m.text!); else reject(new Error(m.error)); });
         thread.once("error", (err) => { end(); reject(err); });
-        thread.postMessage([text, kind, how, indent]);
+        thread.postMessage([text, doc.kind, how, indent]);
       }));
   }
 
