@@ -1,5 +1,5 @@
 import { minifyJson, type TextEdit } from "./edit";
-import { container, locate, type Member } from "./scan";
+import { container, locate, skipComment, type Member } from "./scan";
 import type { JsonKind, Seg } from "./types";
 
 /**
@@ -33,7 +33,9 @@ export function deleteEdit(text: string, kind: JsonKind, path: Seg[]): { edit: T
   if (l.duplicate) return twice(last as string);
   const valueText = text.slice(l.offset, l.offset + l.length), m = l.member;
   let from: number, to: number;
+  const before = l.prev ? l.prev.end : l.open + 1, after = l.next ? l.next.start : l.close;
   if (kind === "jsonl" && path.length === 1) [from, to] = [m.start, m.end]; // the line with its line break
+  else if (commentsIn(text, before, after).length) [from, to] = ownedSpan(text, before, m); // JSONC: keep others' comments
   else if (l.next) [from, to] = [m.start, l.next.start]; // the member, its comma and the space before the next one
   else if (l.prev) [from, to] = [l.prev.end, m.end]; // the last one: the comma after the previous member, and it
   else [from, to] = [l.open + 1, l.close]; // the only one: the container becomes {} / []
@@ -71,7 +73,23 @@ export function insertEdit(text: string, kind: JsonKind, parent: Seg[], key: str
   if (c.last) {
     // After the last member, with the separator the members use (same line or a new line with their indent).
     const member = key !== undefined ? JSON.stringify(key) + sep + value : value;
-    return { edit: { offset: c.last.end, length: 0, content: "," + leadOf(text, c.last) + member }, index: key !== undefined ? jsIndex([...c.keys!, key], key) : c.count };
+    const index = key !== undefined ? jsIndex([...c.keys!, key], key) : c.count;
+    const t = trailOf(text, c.last.end);
+    if (t.comments) {
+      // JSONC: the comma right after the last member, the new member after the comments on its line.
+      const tail = t.comma < 0 ? text.slice(c.last.end, t.end) : text.slice(c.last.end, t.comma) + text.slice(t.comma + 1, t.end);
+      const content = "," + tail + leadOf(text, c.last) + member + (t.comma < 0 ? "" : ",");
+      return { edit: { offset: c.last.end, length: t.end - c.last.end, content }, index };
+    }
+    return { edit: { offset: c.last.end, length: 0, content: "," + leadOf(text, c.last) + member }, index };
+  }
+  const inside = commentsIn(text, c.open + 1, c.close);
+  if (inside.length) {
+    // JSONC: an empty container holding a comment keeps it; the member goes after the last one.
+    const end = inside[inside.length - 1];
+    if (kind === "jsonl" || !multiLine(text)) return { edit: { offset: end, length: 0, content: " " + (key !== undefined ? JSON.stringify(key) + ":" + value : value) }, index: 0 };
+    const lineStart = text.lastIndexOf("\n", c.open - 1) + 1, indent = /^[ \t]*/.exec(text.slice(lineStart, c.open))![0];
+    return { edit: { offset: end, length: 0, content: eol + indent + indentUnit(text) + (key !== undefined ? JSON.stringify(key) + ": " + value : value) }, index: 0 };
   }
   const inner = { offset: c.open + 1, length: c.close - c.open - 1 };
   if (kind === "jsonl" || !multiLine(text)) {
@@ -82,6 +100,56 @@ export function insertEdit(text: string, kind: JsonKind, parent: Seg[], key: str
   const lineStart = text.lastIndexOf("\n", c.open - 1) + 1, indent = /^[ \t]*/.exec(text.slice(lineStart, c.open))![0];
   const member = key !== undefined ? JSON.stringify(key) + ": " + value : value;
   return { edit: { ...inner, content: eol + indent + indentUnit(text) + member + eol + indent }, index: 0 };
+}
+
+/** The comments in text[from, to), a stretch between tokens (whitespace, commas, comments): start, end pairs. */
+function commentsIn(text: string, from: number, to: number): number[] {
+  const out: number[] = [];
+  for (let i = from; i < to; i++) {
+    if (text.charCodeAt(i) !== 47) continue;
+    const e = skipComment(text, i);
+    if (e > i) { out.push(i, e); i = e - 1; }
+  }
+  return out;
+}
+
+/** After a member ending at `end`: its comma (-1 if none) and the comments on that line; `end` past them. */
+function trailOf(text: string, end: number): { comma: number; comments: boolean; end: number } {
+  let j = end, comma = -1, comments = false, last = end;
+  const spaces = () => { while (text.charCodeAt(j) === 32 || text.charCodeAt(j) === 9) j++; };
+  spaces();
+  if (text.charCodeAt(j) === 44) { comma = j; last = ++j; }
+  for (;;) {
+    spaces();
+    const e = skipComment(text, j);
+    if (e === j) break;
+    j = last = e;
+    comments = true;
+  }
+  return { comma, comments, end: comments ? last : j };
+}
+
+const lineStartOf = (text: string, i: number) => text.lastIndexOf("\n", i - 1) + 1;
+const blankTo = (text: string, from: number, to: number) => /^[ \t]*$/.test(text.slice(from, to));
+
+/**
+ * JSONC: what deleting member `m` removes, so that comments it does not own stay. It owns the comments on lines of
+ * their own directly above it (no blank line between) and those after it (and its comma) on the line where it ends.
+ * A member on lines of its own goes with those whole lines; one sharing a line goes alone (with its comma and comments).
+ * `before`: where the previous member ends (or after the open bracket); comments are found scanning forward from there.
+ */
+function ownedSpan(text: string, before: number, m: Member): [number, number] {
+  const t = trailOf(text, m.end), ls = lineStartOf(text, m.start);
+  const c = text.charCodeAt(t.end), nl = c === 10 ? t.end + 1 : c === 13 && text.charCodeAt(t.end + 1) === 10 ? t.end + 2 : -1;
+  if (!blankTo(text, ls, m.start) || nl < 0) return [m.start, t.end];
+  let from = ls;
+  const cs = commentsIn(text, before, ls);
+  for (let k = cs.length - 2; k >= 0; k -= 2) {
+    const s = cs[k], cls = lineStartOf(text, s);
+    if (!/^[ \t]*\r?\n$/.test(text.slice(cs[k + 1], from)) || cls < before || !blankTo(text, cls, s)) break;
+    from = cls;
+  }
+  return [from, nl];
 }
 
 /** The whitespace before `m` (after the comma or bracket in front of it). */
