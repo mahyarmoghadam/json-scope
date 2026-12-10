@@ -1,7 +1,7 @@
 import { useEffect } from "preact/hooks";
 import type { HitList } from "../core/types";
 import { countText, matchParts } from "./query";
-import { hitPattern, hits, nodeContext, opKey, rerun, resultSel as sel, reveal, searching, version } from "./state";
+import { hitPattern, hits, nodeContext, opKey, rerun, resultSel as sel, revealHit, searching, version } from "./state";
 
 const marked = (text: string, re: RegExp | null) =>
   matchParts(text, re).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : p.text));
@@ -32,7 +32,7 @@ export function Results() {
 
   const onKeyDown = (e: KeyboardEvent) => {
     const all = hits.peek()?.items ?? [], s = Math.min(sel.peek(), all.length - 1);
-    if (e.key === "Enter" && all[s]) { e.preventDefault(); return reveal(all[s].path); }
+    if (e.key === "Enter" && all[s]) { e.preventDefault(); return revealHit(s); }
     if (all[s] && opKey(e, all[s].path, all[s].type, false)) return;
     const a = keyAction(e.key, undefined), i = a && moveIndex(a, s, page, all.length);
     if (i === null || i < 0) return;
@@ -51,12 +51,12 @@ export function Results() {
         data-vscode-context={JSON.stringify({ webviewSection: "row", hasKey: h.path.length > 0, ...nodeContext(h.path, h.type), preventDefaultContextMenuItems: true })}
         onContextMenu={() => { sel.value = i; }}
         // Click selects (the value panel shows it, arrow keys move on); the icon, double-click or Enter shows it in the tree.
-        onClick={() => { sel.value = i; }} onDblClick={() => reveal(h.path)}>
+        onClick={() => { sel.value = i; }} onDblClick={() => revealHit(i)}>
         <span class="key">{marked(h.pathText, re)}</span>
         <span class="value" title={h.snippet}>{marked(h.snippet, re)}</span>
         {/* Out of the tab order: Enter does the same from the keyboard. */}
         <button type="button" class="reveal" tabIndex={-1} aria-label="Show in tree" title="Show in tree (Enter)"
-          onClick={(e) => { e.stopPropagation(); reveal(h.path); }}>
+          onClick={(e) => { e.stopPropagation(); revealHit(i); }}>
           <span class="codicon codicon-list-tree" aria-hidden="true" />
         </button>
       </div>,

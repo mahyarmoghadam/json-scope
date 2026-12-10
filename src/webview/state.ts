@@ -1,4 +1,4 @@
-import { batch, effect, signal, untracked } from "@preact/signals";
+import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import { jsonError, minifyJson } from "../core/edit";
 import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueType } from "../core/types";
 import { shiftPath, type TreeOp } from "../core/ops";
@@ -37,8 +37,12 @@ export const queryError = signal<string | null>(null);
 export const searching = signal(false);
 /** Selected search result; kept while the tree is shown, so going back to the results keeps it. */
 export const resultSel = signal(0);
-/** What the last search or regex query matched with, to highlight it in the results. */
+/** What the last search or regex query matched with, to highlight it in the results and the tree. */
 export const hitPattern = signal<RegExp | null>(null);
+/** The listed hits' paths (JSON.stringify), to mark matching tree rows. */
+export const hitPaths = computed(() => new Set((hits.value?.items ?? []).map((h) => JSON.stringify(h.path))));
+/** The listed hit F3 / Shift+F3 last went to; -1 after a new search. */
+let hitCursor = -1;
 
 export interface TableRow { cells: string[]; types: (ValueType | "")[]; source: number }
 /** The table on screen: the array's path and its columns. */
@@ -209,6 +213,7 @@ export function onHost(m: ToWebview): void {
   else if (m.t === "command") {
     if (m.name === "tree") view.value = "tree";
     else if (m.name === "table") showTable();
+    else if (m.name === "nextMatch" || m.name === "previousMatch") nextHit(m.name === "nextMatch" ? 1 : -1);
     else focusQuery(m.name);
   }
 }
@@ -270,7 +275,9 @@ function onWorker(m: FromWorker): void {
       else if (m.req === editReq) onEditValue(m.path, m.shown);
       return;
     case "results":
-      if (m.req === queryReq) batch(() => { hits.value = m.hits; queryError.value = null; searching.value = false; });
+      if (m.req !== queryReq) return;
+      hitCursor = Math.min(hitCursor, m.hits.items.length - 1); // fewer hits after a change
+      batch(() => { hits.value = m.hits; queryError.value = null; searching.value = false; });
       return;
     case "queryError":
       if (m.req === queryReq) batch(() => { hits.value = null; queryError.value = m.message; searching.value = false; });
@@ -393,6 +400,7 @@ export function runQuery(q: string): void {
   if (!q) return clearQuery();
   lastQuery = { mode: queryMode.peek(), q };
   rerun.keepSelection = false; // a new query starts at the top
+  hitCursor = -1;
   queryReq = ++nextReq;
   batch(() => { view.value = "results"; searching.value = true; hitPattern.value = matchPattern(queryMode.peek(), q); });
   toWorker({ t: "query", req: queryReq, mode: queryMode.peek(), q });
@@ -410,6 +418,7 @@ export function rerunQuery(): void {
 /** Drop the results (and any answer still on its way); the results view falls back to the tree. */
 export function clearQuery(): void {
   lastQuery = null;
+  hitCursor = -1;
   stale = false;
   toWorker({ t: "forgetQuery" });
   queryReq = ++nextReq;
@@ -432,6 +441,24 @@ export function focusQuery(mode: QueryMode): void {
 export function reveal(path: Seg[]): void {
   view.value = "tree";
   toWorker({ t: "reveal", path });
+}
+
+/** Show listed hit `i` in the tree; F3 / Shift+F3 go on from it. */
+export function revealHit(i: number): void {
+  const h = hits.peek()?.items[i];
+  if (!h) return;
+  hitCursor = i;
+  resultSel.value = i;
+  reveal(h.path);
+}
+
+/** F3 (`dir` 1) / Shift+F3 (-1): the next / previous listed hit, around the ends, with a note of where it is. */
+export function nextHit(dir: 1 | -1): void {
+  const list = hits.peek(), n = list?.items.length ?? 0;
+  if (!list || !n) return showNote("No search results. Search first (Ctrl+F).");
+  const i = hitCursor < 0 ? (dir > 0 ? 0 : n - 1) : (hitCursor + dir + n) % n;
+  revealHit(i);
+  showNote(list.capped ? `Match ${i + 1} of the first ${n} (${list.total} found)` : `Match ${i + 1} of ${n}`);
 }
 
 /** What "Table" would show: the selected array, else a tabular root, else null (Table disabled). Reactive. */

@@ -4,7 +4,7 @@ import type { Seg } from "../../src/core/types";
 import type { FromWebview, OpTarget, ToWorker } from "../../src/shared/protocol";
 import { isSaveKey, isUndoRedoKey } from "../../src/webview/query";
 import {
-  attachWorker, clearQuery, queryMode, requestOp, rerun, version,
+  attachWorker, clearQuery, hitPaths, nextHit, queryMode, requestOp, rerun, revealHit, version,
   tableCache, error, hits, note, onHost, onWorkerMessage, panelEdit, resultSel, runQuery, saveEdit, searching, selected, setHost, stats, table, tableCol,
   tableFilters, tableSel, tableSort, tooLarge, view, type PanelEdit,
 } from "../../src/webview/state";
@@ -274,5 +274,82 @@ describe("structural operations", () => {
     expect(table.value).toEqual({ path: ["people"], columns: ["a", "b"] });
     expect(tableSort.value).toEqual({ col: "a", dir: 1 });
     expect(tableFilters.value).toEqual({ a: "x" });
+  });
+});
+
+describe("F3 / Shift+F3", () => {
+  const toW: ToWorker[] = [];
+  const hit = (k: string) => ({ path: [k], pathText: `$.${k}`, key: k, snippet: "1", type: "number" as const });
+  const search = (keys: string[], total = keys.length) => {
+    runQuery("q");
+    const req = (toW.filter((m) => m.t === "query").pop() as { req: number }).req;
+    onWorkerMessage({ t: "results", req, hits: { items: keys.map(hit), total, capped: total > keys.length } });
+    toW.length = 0;
+    return req;
+  };
+  const revealed = () => toW.filter((m) => m.t === "reveal").map((m) => (m as { path: Seg[] }).path[0]);
+  beforeEach(() => { attachWorker({ postMessage: (m: ToWorker) => toW.push(m) } as unknown as Worker); clearQuery(); toW.length = 0; note.value = null; });
+
+  test("F3 goes through the matches in order and wraps; the list selection follows", () => {
+    search(["a", "b", "c"]);
+    for (let i = 0; i < 4; i++) nextHit(1);
+    expect(revealed()).toEqual(["a", "b", "c", "a"]);
+    expect(resultSel.value).toBe(0);
+    expect(view.value).toBe("tree");
+    expect(note.value).toBe("Match 1 of 3");
+  });
+
+  test("Shift+F3 after a new search goes to the last match, then back", () => {
+    search(["a", "b", "c"]);
+    nextHit(-1);
+    nextHit(-1);
+    expect(revealed()).toEqual(["c", "b"]);
+    expect(note.value).toBe("Match 2 of 3");
+  });
+
+  test("a result opened from the list is where F3 continues", () => {
+    search(["a", "b", "c"]);
+    revealHit(1);
+    nextHit(1);
+    expect(revealed()).toEqual(["b", "c"]);
+  });
+
+  test("a capped list says how many were found", () => {
+    search(["a", "b", "c"], 10);
+    nextHit(1);
+    expect(note.value).toBe("Match 1 of the first 3 (10 found)");
+  });
+
+  test("no results: a note, nothing revealed", () => {
+    nextHit(1);
+    expect(revealed()).toEqual([]);
+    expect(note.value).toBe("No search results. Search first (Ctrl+F).");
+    search([]);
+    nextHit(-1);
+    expect(revealed()).toEqual([]);
+  });
+
+  test("fewer hits after a change: the cursor stays in range", () => {
+    const req = search(["a", "b", "c"]);
+    revealHit(2);
+    // The worker's update after a structural change: same query, fewer hits.
+    onWorkerMessage({ t: "results", req, hits: { items: ["a"].map(hit), total: 1, capped: false } });
+    toW.length = 0;
+    nextHit(1);
+    expect(revealed()).toEqual(["a"]);
+  });
+
+  test("the host's Next Match and Previous Match commands", () => {
+    search(["a", "b"]);
+    onHost({ t: "command", name: "nextMatch" });
+    onHost({ t: "command", name: "previousMatch" });
+    expect(revealed()).toEqual(["a", "b"]);
+  });
+
+  test("hitPaths holds the listed paths until the search is cleared", () => {
+    search(["a", "b"]);
+    expect(hitPaths.value.has(JSON.stringify(["b"]))).toBe(true);
+    clearQuery();
+    expect(hitPaths.value.size).toBe(0);
   });
 });

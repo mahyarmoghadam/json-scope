@@ -39,7 +39,7 @@ export type FromWorker =
   | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; types: (ValueType | "")[][]; sourceIndex: number[] };
 // host <-> webview
 // `keep`: the file changed on disk; reload it keeping the view, selection, table state and search.
-export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table"; keep?: true } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
+export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table"; keep?: true } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" | "nextMatch" | "previousMatch" } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
   // `undo`: from undo/redo, so an editor open in the webview stays open. `line`: a whole JSONL line (see ToWorker edit).
   // `op`: a structural change (delete, rename, add, or its undo/redo) for the worker to apply; `path`, `json` then unused.
   | { t: "edited"; path: Seg[]; json: string; undo?: true; line?: number; op?: TreeOp } | { t: "editError"; message: string }

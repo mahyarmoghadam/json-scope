@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { debounce, statsText } from "./query";
-import { clearQuery, focusQuery, hits, LARGE_BYTES, note, panelOpen, queryError, queryMode, runQuery, showTable, stats, tableTarget, view, type QueryMode } from "./state";
+import { clearQuery, focusQuery, hits, LARGE_BYTES, nextHit, note, panelOpen, queryError, queryMode, runQuery, showTable, stats, tableTarget, view, type QueryMode } from "./state";
 
 const MODES: { mode: QueryMode; label: string; placeholder: string }[] = [
   { mode: "search", label: "Search", placeholder: "Search keys and values" },
@@ -21,6 +21,7 @@ export function Toolbar() {
     // Ctrl/Cmd+F inside the webview: the host keybinding may not see keys while the webview has focus.
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); focusQuery("search"); }
+      else if (e.key === "F3" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); nextHit(e.shiftKey ? -1 : 1); }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); later.cancel(); };

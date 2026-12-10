@@ -92,6 +92,8 @@ export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvi
         }
       })),
     vscode.commands.registerCommand("jsonScope.search", toWebview("search")),
+    vscode.commands.registerCommand("jsonScope.nextMatch", toWebview("nextMatch")),
+    vscode.commands.registerCommand("jsonScope.previousMatch", toWebview("previousMatch")),
     vscode.commands.registerCommand("jsonScope.jsonPath", toWebview("jsonpath")),
     vscode.commands.registerCommand("jsonScope.showTree", toWebview("tree")),
     vscode.commands.registerCommand("jsonScope.showTable", toWebview("table")),

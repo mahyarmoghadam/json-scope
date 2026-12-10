@@ -121,6 +121,16 @@
         "category": "JSON Scope"
       },
       {
+        "command": "jsonScope.nextMatch",
+        "title": "Next Match",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.previousMatch",
+        "title": "Previous Match",
+        "category": "JSON Scope"
+      },
+      {
         "command": "jsonScope.jsonPath",
         "title": "JSONPath Query",
         "category": "JSON Scope"
@@ -376,6 +386,16 @@
         "command": "jsonScope.search",
         "key": "ctrl+f",
         "mac": "cmd+f",
+        "when": "activeCustomEditorId =~ /^jsonScope\\./"
+      },
+      {
+        "command": "jsonScope.nextMatch",
+        "key": "f3",
+        "when": "activeCustomEditorId =~ /^jsonScope\\./"
+      },
+      {
+        "command": "jsonScope.previousMatch",
+        "key": "shift+f3",
         "when": "activeCustomEditorId =~ /^jsonScope\\./"
       }
     ],
