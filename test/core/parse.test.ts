@@ -25,7 +25,7 @@ test("keeps unsafe integers exact", () => {
   expect(JSON.stringify(r.ok && r.root)).toBe('{"id":12345678901234567890,"n":1.5}');
 });
 test("invalid json returns explained error", () => {
-  const r = parseDocument(enc('{"a":1,}'), "json");
+  const r = parseDocument(enc('{"a":1 "b":2}'), "json");
   expect(r.ok).toBe(false); expect(!r.ok && r.error.line).toBe(1);
 });
 test("jsonl with CRLF, blank lines and trailing newline", () => {
@@ -42,4 +42,13 @@ test("large valid array is not reported as a syntax error", () => {
   const r = parseDocument(enc("[" + "0,".repeat(199999) + "0]"), "json");
   expect(r.ok).toBe(true);
   expect(r.stats.nodes).toBe(200001);
+});
+
+test("JSONC parses; big integers keep their digits; a real error is found past a comment", () => {
+  const ok = parseDocument(enc('{\n  // c\n  "n": 12345678901234567890,\n}'), "json");
+  expect(ok.ok && JSON.stringify(ok.root)).toBe('{"n":12345678901234567890}');
+  const bad = parseDocument(enc('{\n  /* c */ "a": 1\n  "b": 2\n}'), "json");
+  expect(!bad.ok && [bad.error.message, bad.error.line]).toEqual(["Missing comma between values", 3]);
+  const lines = parseDocument(enc('{"a": 1} // done\n'), "jsonl");
+  expect(lines.ok && invalidLines.has((lines.root as object[])[0])).toBe(true); // JSONL: no leniency
 });

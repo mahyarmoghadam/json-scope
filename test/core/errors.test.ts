@@ -2,11 +2,11 @@ import { describe, expect, it } from "vitest";
 import { explainError } from "../../src/core/errors";
 
 const cases: [string, string, number, number][] = [
-  ['{\n  "a": 1,\n}', 'Trailing comma: remove the comma before "}"', 3, 1],
   ["{'a': 1}", "Strings and keys need double quotes, not single quotes", 1, 2],
   ["{a: 1}", "Keys need double quotes", 1, 2],
   ['{"a": 1 "b": 2}', "Missing comma between values", 1, 9],
-  ['{"a": 1} // x', "Comments are not allowed in JSON", 1, 10],
+  ['{"a": 1} /* x', "A comment is not closed: add */", 1, 10],
+  ['{"a": 1, /* c */ "b" 2}', "Invalid JSON (ColonExpected)", 1, 22],
   ['{"a": [1, 2', 'Unexpected end of file: a "]" or "}" is missing', 1, 12],
 ];
 
@@ -25,8 +25,8 @@ describe("explainError", () => {
   });
 
   it("handles CRLF without counting \r in column", () => {
-    const e = explainError('{\r\n  "a": 1,\r\n}');
-    expect([e.line, e.column]).toEqual([3, 1]);
-    expect(e.context[2].text).toBe("}");
+    const e = explainError('{\r\n  "a": 1\r\n  "b": 2\r\n}');
+    expect([e.line, e.column]).toEqual([3, 3]);
+    expect(e.context[2].text).toBe('  "b": 2');
   });
 });

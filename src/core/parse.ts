@@ -1,4 +1,5 @@
 import { explainError } from "./errors";
+import { blankJsonc } from "./jsonc";
 import type { InvalidLine, JsonKind, ParseResult } from "./types";
 
 const BIG_INT_HINT = /[:\[,]\s*-?\d{16,}/;
@@ -50,8 +51,15 @@ export function parseDocument(bytes: Uint8Array, kind: JsonKind): ParseResult {
     try {
       root = parseText(text);
     } catch {
-      done();
-      return { ok: false, error: explainError(text), stats };
+      // JSONC (comments, trailing commas): parsed again with them blanked, only after plain JSON failed.
+      const blanked = blankJsonc(text);
+      try {
+        if (blanked === text) throw new Error();
+        root = parseText(blanked);
+      } catch {
+        done();
+        return { ok: false, error: explainError(text), stats };
+      }
     }
     stats.nodes = countNodes(root);
     done();

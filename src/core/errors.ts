@@ -11,15 +11,15 @@ function describe(text: string, e: ParseError): string {
     return "Keys need double quotes";
   if (prev === "," && (at === "}" || at === "]")) return `Trailing comma: remove the comma before "${at}"`;
   if (printParseErrorCode(e.error) === "CommaExpected") return "Missing comma between values";
-  if (printParseErrorCode(e.error) === "InvalidCommentToken" || at === "/") return "Comments are not allowed in JSON";
+  if (printParseErrorCode(e.error) === "UnexpectedEndOfComment") return "A comment is not closed: add */";
   if (e.offset >= text.length) return 'Unexpected end of file: a "]" or "}" is missing';
   return `Invalid JSON (${printParseErrorCode(e.error)})`;
 }
 
-/** Only call after JSON.parse has failed. */
+/** Only call after JSON.parse has failed. Comments and trailing commas are allowed (JSONC), so they are not reported. */
 export function explainError(text: string): ExplainedError {
   const errors: ParseError[] = [];
-  parse(text, errors, { disallowComments: true, allowTrailingComma: false, allowEmptyContent: false });
+  parse(text, errors, { disallowComments: false, allowTrailingComma: true, allowEmptyContent: false });
   const e = errors[0] ?? { error: 1 as ParseError["error"], offset: text.length, length: 0 };
   const before = text.slice(0, e.offset);
   const line = before.split(/\r\n|\n|\r/).length;
