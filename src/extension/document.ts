@@ -28,6 +28,13 @@ export class JsonScopeDocument implements vscode.CustomDocument {
   diskMtime = 0;
   /** The next revert is a Reload after an outside change: keep the place instead of starting over. */
   keepPlace = false;
+  /**
+   * VS Code's undo position (edit/redo +1, undo -1) and where it was at the last save or revert: unsaved edits exist
+   * when they differ. Known at once, unlike the tab's dirty flag, which follows a round trip to the window.
+   */
+  changes = 0;
+  savedAt = 0;
+  get dirty(): boolean { return this.changes !== this.savedAt; }
   /** How often the content was sent to the webview (read by the integration tests). */
   loads = 0;
   private loading: Promise<string> | null = null;
@@ -44,6 +51,7 @@ export class JsonScopeDocument implements vscode.CustomDocument {
       doc.bom = hasBom(bytes);
       doc.text = decode(bytes);
       doc.mtime = mtime;
+      doc.savedAt = -1; // unsaved until saved or reverted, like VS Code's restored-from-backup state
     }
     return doc;
   }

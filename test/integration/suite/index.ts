@@ -403,6 +403,69 @@ const tests: [string, () => Promise<void>][] = [
     await waitFor(() => doc.loads > loads, "the catch-up reload");
     await done();
   }],
+  ["auto-reload: Reload with another file active reverts only this file", async () => {
+    const { p, doc, uri, calls, done } = await watched("r9.json", "Reload");
+    await p.edit(doc, ["s"], '"mine"');
+    await waitFor(() => isDirty(uri), "dirty");
+    const other = await vscode.workspace.openTextDocument({ content: "keep me" });
+    await vscode.window.showTextDocument(other, vscode.ViewColumn.Beside);
+    assert.ok(other.isDirty);
+    rewrite(uri, 5);
+    await waitFor(() => calls.length === 1, "the prompt");
+    await waitFor(() => !isDirty(uri), "this file reverted");
+    assert.ok(other.isDirty && !other.isClosed);
+    assert.strictEqual(other.getText(), "keep me");
+    await vscode.window.showTextDocument(other);
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    await done();
+  }],
+  ["auto-reload: an edit just before a disk check is not dropped", async () => {
+    const { p, doc, calls, done } = await watched("r10.json", "Keep Mine");
+    doc.diskMtime = -1; // as if the file had changed on disk
+    const edit = p.edit(doc, ["s"], '"mine"');
+    const check = p.enqueue(doc, () => p.checkDisk(p.panelOf(doc), doc));
+    await edit;
+    await check;
+    assert.ok(doc.text?.includes('"s": "mine"'), "the edit is kept");
+    assert.strictEqual(calls.length, 1, "asked instead of reloading");
+    await done();
+  }],
+  ["auto-reload: a slow own save with a check in the middle does not ask", async () => {
+    const { p, doc, uri, calls, done } = await watched("r11.json");
+    await p.edit(doc, ["s"], '"mine"');
+    await waitFor(() => isDirty(uri), "dirty");
+    const write = doc.write.bind(doc);
+    doc.write = async (target: vscode.Uri) => { await write(target); await sleep(400); };
+    const saving = vscode.workspace.save(uri);
+    await sleep(200); // the file is written; the save has not finished
+    await p.enqueue(doc, () => p.checkDisk(p.panelOf(doc), doc));
+    await saving;
+    delete doc.write;
+    assert.deepStrictEqual(calls, []);
+    assert.ok(!isDirty(uri));
+    await done();
+  }],
+  ["auto-reload: a reload that cannot read the file keeps the view; the next change reloads", async () => {
+    const { p, doc, uri, done } = await watched("r12.json");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const posted: any[] = [], post = p.post.bind(p);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    p.post = (m: any, panel: any) => { posted.push(m); return post(m, panel); };
+    const bytes = doc.bytes.bind(doc);
+    let fail = true;
+    doc.bytes = async () => { if (fail) throw new Error("EBUSY: resource busy or locked"); return bytes(); };
+    const loads = doc.loads;
+    rewrite(uri, 5);
+    await waitFor(() => doc.loads > loads, "the reload attempt");
+    await sleep(300);
+    assert.ok(!posted.some((m) => m.t === "error"), "no error view");
+    fail = false;
+    rewrite(uri, 6);
+    await waitFor(() => posted.some((m) => m.t === "file" && m.keep), "the reload");
+    delete p.post;
+    delete doc.bytes;
+    await done();
+  }],
 ];
 
 export async function run(): Promise<void> {

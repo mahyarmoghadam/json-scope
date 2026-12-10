@@ -28,6 +28,16 @@ export const changedPrompt = {
 /** How long after the last change event the file is checked: a file written in several bursts reloads once. */
 export const RELOAD_DELAY_MS = 300;
 
+/** Resolves true once `panel` is the active editor (false after a second). */
+function activeSoon(panel: vscode.WebviewPanel): Promise<boolean> {
+  if (panel.active) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const done = (ok: boolean) => { clearTimeout(timer); sub.dispose(); resolve(ok); };
+    const timer = setTimeout(() => done(panel.active), 1000);
+    const sub = panel.onDidChangeViewState(() => { if (panel.active) done(true); });
+  });
+}
+
 const isDirty = (uri: vscode.Uri) => vscode.window.tabGroups.all.flatMap((g) => g.tabs)
   .some((t) => t.isDirty && t.input instanceof vscode.TabInputCustom && t.input.uri.toString() === uri.toString());
 
@@ -97,10 +107,13 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
       const r = makeEdit(doc.text!, doc.kind, path, json);
       if (!r) throw new Error("That value is no longer in the file. Was it changed outside JSON Scope?");
       doc.text = applyRecord(doc.text!, r, "redo");
+      if (doc.savedAt > doc.changes) doc.savedAt = -1; // the saved state was in the redo branch this edit drops
+      doc.changes++;
       this.changed.fire({
         document: doc, label: `Edit ${formatJsonPath(path)}`,
-        undo: () => this.enqueue(doc, () => this.step(doc, r, "undo")),
-        redo: () => this.enqueue(doc, () => this.step(doc, r, "redo")),
+        // Counted when VS Code moves (even if step then refuses), as VS Code's own dirty state does.
+        undo: () => { doc.changes--; return this.enqueue(doc, () => this.step(doc, r, "undo")); },
+        redo: () => { doc.changes++; return this.enqueue(doc, () => this.step(doc, r, "redo")); },
       });
       this.postTo(doc, { t: "edited", path, json, line: r.line });
     });
@@ -125,22 +138,28 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     this.postTo(doc, { t: "edited", path: r.path, json: to, undo: true, line: r.line });
   }
 
-  async saveCustomDocument(doc: JsonScopeDocument): Promise<void> {
-    if (doc.text === null) return;
-    if (doc.mtime !== 0 && (await vscode.workspace.fs.stat(doc.uri)).mtime !== doc.mtime && !(await this.confirmOverwrite(doc.uri))) {
-      throw new vscode.CancellationError();
-    }
-    await doc.write(doc.uri);
-    doc.mtime = doc.diskMtime = (await vscode.workspace.fs.stat(doc.uri)).mtime;
+  /** Queued with edits and disk checks, so a check never sees the file written but `diskMtime` not yet updated. */
+  saveCustomDocument(doc: JsonScopeDocument): Promise<void> {
+    return this.enqueue(doc, async () => {
+      if (doc.text === null) return;
+      if (doc.mtime !== 0 && (await vscode.workspace.fs.stat(doc.uri)).mtime !== doc.mtime && !(await this.confirmOverwrite(doc.uri))) {
+        throw new vscode.CancellationError();
+      }
+      await doc.write(doc.uri);
+      doc.mtime = doc.diskMtime = (await vscode.workspace.fs.stat(doc.uri)).mtime;
+      doc.savedAt = doc.changes;
+    });
   }
 
   async saveCustomDocumentAs(doc: JsonScopeDocument, destination: vscode.Uri): Promise<void> {
     await doc.write(destination);
+    doc.savedAt = doc.changes;
   }
 
   async revertCustomDocument(doc: JsonScopeDocument): Promise<void> {
     const keep = doc.keepPlace;
     doc.keepPlace = false;
+    doc.savedAt = doc.changes;
     doc.forget();
     const panel = this.panelOf(doc);
     if (panel) await this.load(panel, doc, keep);
@@ -177,7 +196,7 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
       return; // gone for now (e.g. deleted before being written again): the create event checks again
     }
     if (mtime === doc.diskMtime) return; // our own save, or nothing new
-    if (!isDirty(doc.uri)) {
+    if (!doc.dirty) {
       doc.forget();
       return this.load(panel, doc, true);
     }
@@ -185,9 +204,13 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     this.askedAbout.set(doc, mtime);
     // Not awaited: the question may stay open, and edits must not wait for it.
     void changedPrompt.ask(doc.uri.path.slice(doc.uri.path.lastIndexOf("/") + 1)).then(async (choice) => {
-      if (choice !== "Reload") return;
+      if (choice !== "Reload" || !this.panels.has(panel) || !doc.dirty) return;
+      // The revert command ignores a URI and reverts the active editor: make this one active first, or do nothing.
+      panel.reveal(panel.viewColumn, false);
+      if (!(await activeSoon(panel))) return;
       doc.keepPlace = true;
-      await vscode.commands.executeCommand("workbench.action.files.revert", doc.uri);
+      await vscode.commands.executeCommand("workbench.action.files.revert");
+      doc.keepPlace = false;
     });
   }
 
@@ -230,11 +253,14 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     doc.loads++;
     try {
       const disk = await vscode.workspace.fs.stat(doc.uri);
-      doc.diskMtime = disk.mtime;
       const size = doc.text === null ? disk.size : doc.text.length;
-      if (size > TOO_LARGE) return this.post({ t: "tooLarge", bytes: size }, panel);
+      if (size > TOO_LARGE) { doc.diskMtime = disk.mtime; return this.post({ t: "tooLarge", bytes: size }, panel); }
       bytes = await doc.bytes();
+      doc.diskMtime = disk.mtime; // only once read: a failed read is tried again on the next change
     } catch (err) {
+      // A reload that cannot read the file now (locked mid-write, gone for a moment) keeps the view as it is.
+      // shortcut: no retry timer, the writer's next change event retries; add one if a writer is seen to finish silently.
+      if (keep) return;
       return this.post({ t: "error", message: err instanceof Error ? err.message : String(err) }, panel);
     }
     const defaultView = vscode.workspace.getConfiguration("jsonScope").get<"auto" | "tree" | "table">("defaultView", "auto");

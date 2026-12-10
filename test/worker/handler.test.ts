@@ -199,3 +199,21 @@ test("a load without keep starts fresh", () => {
   expect(out[0]).toMatchObject({ t: "loaded", total: 2 });
   expect(out[0]).not.toHaveProperty("focus");
 });
+
+test("overlapping keep-loads: invalid then valid keeps the place", () => {
+  const { send } = setup();
+  send({ t: "toggle", index: 0, expand: true });
+  send({ t: "toggle", index: 1, expand: true });
+  expect(send({ t: "load", bytes: enc('{"team":'), kind: "json", keep: { selected: 3 } })[0]).toMatchObject({ t: "parseError" });
+  const out = send({ t: "load", bytes: reloaded([{ name: "A" }, { name: "B" }]), kind: "json", keep: { selected: -1 } });
+  expect(out[0]).toMatchObject({ t: "loaded", keep: true, total: 5, focus: 3 });
+});
+
+test("overlapping keep-loads: the second (selection unknown) keeps the first's selection", () => {
+  const { send } = setup();
+  send({ t: "toggle", index: 0, expand: true });
+  send({ t: "toggle", index: 1, expand: true });
+  send({ t: "load", bytes: reloaded([{ name: "A" }, { name: "B" }]), kind: "json", keep: { selected: 3 } });
+  const out = send({ t: "load", bytes: reloaded([{ name: "A" }, { name: "B" }, { name: "C" }]), kind: "json", keep: { selected: -1 } });
+  expect(out[0]).toMatchObject({ t: "loaded", keep: true, total: 6, focus: 3 });
+});

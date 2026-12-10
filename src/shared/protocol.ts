@@ -3,6 +3,7 @@ import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueTy
 
 export type ToWorker =
   // `keep`: the file changed on disk; re-expand what was open and select the same node (by path) in the new content.
+  // `selected` -1: the webview does not know (an earlier load is still on its way); keep the last kept selection.
   | { t: "load"; bytes: ArrayBuffer; kind: JsonKind; keep?: { selected: number } }
   | { t: "rows"; req: number; start: number; end: number }
   | { t: "toggle"; index: number; expand: boolean; deep?: boolean }
@@ -17,7 +18,7 @@ export type ToWorker =
   | { t: "table"; path: Seg[] } // [] = root
   | { t: "tableRows"; req: number; start: number; end: number; sort: { col: string; dir: 1 | -1 } | null; filters: Record<string, string> };
 export type FromWorker =
-  | { t: "loaded"; stats: Stats; total: number; tabularRoot: boolean; focus?: number } // `focus`: after a keep-load
+  | { t: "loaded"; stats: Stats; total: number; tabularRoot: boolean; keep?: true; focus?: number } // `keep`, `focus`: a keep-load
   | { t: "parseError"; error: ExplainedError; stats: Stats }
   | { t: "rows"; req: number; start: number; rows: Row[]; total: number }
   | { t: "ancestors"; req: number; rows: Row[] } // root-first ancestors, then the row itself

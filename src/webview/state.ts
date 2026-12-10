@@ -135,8 +135,8 @@ let worker: Worker | null = null;
 let host: (m: FromWebview) => void = () => {};
 let nextReq = 0, windowReq = 0, queryReq = 0, tableReq = 0, valueReq = 0;
 let defaultView: "auto" | "tree" | "table" = "auto";
-/** A keep-reload is on its way to the worker (`reloading`), or its table meta (`keepTable`): see onHost "file". */
-let reloading = false, keepTable = false;
+/** Loads sent to the worker and not answered yet; a reload's table meta is on its way (`keepTable`). */
+let loadsInFlight = 0, keepTable = false;
 /** The last query run, to run it again on the new content after a reload. */
 let lastQuery: { mode: QueryMode; q: string } | null = null;
 /** Read by Results: the next results are a re-run of the same query, so keep the selected result. */
@@ -167,7 +167,6 @@ export function onHost(m: ToWebview): void {
     const keep = m.keep === true && stats.peek() !== null;
     if (keep) {
       // The file changed on disk: everything stays; the worker restores the tree and onWorker re-reads the rest.
-      reloading = true;
       error.value = null;
       if (panelEdit.peek()) showNote("The file changed on disk while you were editing. Applying puts your value into the new content.");
     } else if (stats.peek()) {
@@ -177,10 +176,14 @@ export function onHost(m: ToWebview): void {
         rowCache.value = new Map(); selected.value = 0; version.value++;
       });
     }
+    tooLarge.value = null;
     kind.value = m.kind;
     defaultView = m.defaultView;
     const bytes = m.bytes.slice().buffer; // the host's Uint8Array may be a view: give the worker its own buffer
-    worker?.postMessage({ t: "load", bytes, kind: m.kind, ...(keep ? { keep: { selected: selected.peek() } } : {}) } satisfies ToWorker, [bytes]);
+    // While an earlier load is unanswered, `selected` indexes a tree the worker no longer has: -1 keeps its last place.
+    const sel = loadsInFlight > 0 ? -1 : selected.peek();
+    loadsInFlight++;
+    worker?.postMessage({ t: "load", bytes, kind: m.kind, ...(keep ? { keep: { selected: sel } } : {}) } satisfies ToWorker, [bytes]);
   } else if (m.t === "tooLarge") tooLarge.value = m.bytes;
   else if (m.t === "error") fail(m.message);
   else if (m.t === "copyRow") toWorker({ ...m, t: "copy" });
@@ -210,10 +213,10 @@ export { onWorker as onWorkerMessage };
 function onWorker(m: FromWorker): void {
   switch (m.t) {
     case "loaded": {
-      const again = reloading;
-      reloading = false;
+      const again = m.keep === true;
+      loadsInFlight = Math.max(0, loadsInFlight - 1);
       batch(() => {
-        stats.value = m.stats; total.value = m.total; tabularRoot.value = m.tabularRoot;
+        stats.value = m.stats; total.value = m.total; tabularRoot.value = m.tabularRoot; error.value = null;
         if (again) {
           rowCache.value = new Map();
           version.value++; // the value panel and the table read their data again
@@ -228,7 +231,8 @@ function onWorker(m: FromWorker): void {
       return toHost({ t: "stats", stats: m.stats });
     }
     case "parseError":
-      reloading = keepTable = false;
+      loadsInFlight = Math.max(0, loadsInFlight - 1);
+      keepTable = false;
       batch(() => { stats.value = m.stats; error.value = m.error; });
       return toHost({ t: "stats", stats: m.stats });
     case "rows":
@@ -260,15 +264,16 @@ function onWorker(m: FromWorker): void {
     case "queryError":
       if (m.req === queryReq) batch(() => { hits.value = null; queryError.value = m.message; searching.value = false; });
       return;
-    case "tableMeta":
+    case "tableMeta": {
+      const kept = keepTable;
+      keepTable = false;
       if (!m.columns.length) {
         showNote("Not a list of objects");
         // The worker replaced (or dropped) its table, so ours is stale. View first: Table reads table.value!.
         return batch(() => { view.value = "tree"; table.value = null; });
       }
-      if (keepTable) {
+      if (kept) {
         // A reload: same table with its sort, filters and selection; only the columns and rows are read again.
-        keepTable = false;
         return batch(() => { table.value = { path: m.path, columns: m.columns }; tableCount.value = m.count; tableCache.value = new Map(); });
       }
       return batch(() => {
@@ -281,6 +286,7 @@ function onWorker(m: FromWorker): void {
         tableCol.value = null;
         view.value = "table";
       });
+    }
     case "tableRows":
       if (m.req === tableReq) batch(() => {
         tableCount.value = m.count;

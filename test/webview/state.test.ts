@@ -3,7 +3,7 @@ import type { FromWebview } from "../../src/shared/protocol";
 import { isSaveKey, isUndoRedoKey } from "../../src/webview/query";
 import {
   error, hits, note, onHost, onWorkerMessage, panelEdit, resultSel, runQuery, saveEdit, searching, selected, setHost, stats, table, tableCol,
-  tableFilters, tableSel, tableSort, view, type PanelEdit,
+  tableFilters, tableSel, tableSort, tooLarge, view, type PanelEdit,
 } from "../../src/webview/state";
 
 const sent: FromWebview[] = [];
@@ -103,13 +103,43 @@ describe("a reload keeps the place", () => {
     setUp();
     const before = kept();
     file(true);
-    onWorkerMessage({ t: "loaded", stats: { bytes: 11, nodes: 6, parseMs: 1 }, total: 9, tabularRoot: true, focus: 4 });
+    onWorkerMessage({ t: "loaded", keep: true, stats: { bytes: 11, nodes: 6, parseMs: 1 }, total: 9, tabularRoot: true, focus: 4 });
     expect(selected.value).toBe(4);
     expect(view.value).toBe("table"); // defaultView is not applied again
     expect(searching.value).toBe(true); // the query re-runs
     onWorkerMessage({ t: "tableMeta", path: ["users"], columns: ["a", "b", "c"], count: 12 });
     expect(table.value).toEqual({ path: ["users"], columns: ["a", "b", "c"] });
     expect({ ...kept(), table: before.table }).toEqual(before);
+  });
+
+  test("two keep-reloads in flight, the first invalid: the second clears the error and keeps the view", () => {
+    setUp();
+    file(true);
+    file(true);
+    onWorkerMessage({ t: "parseError", error: { message: "x", line: 1, column: 1, offset: 0, context: [] } as never, stats: { bytes: 3, nodes: 0, parseMs: 1 } });
+    onWorkerMessage({ t: "loaded", keep: true, stats: { bytes: 11, nodes: 6, parseMs: 1 }, total: 9, tabularRoot: true, focus: 4 });
+    expect(error.value).toBeNull();
+    expect(view.value).toBe("table");
+    expect(selected.value).toBe(4);
+  });
+
+  test("a reloaded table that is no longer a table does not leave the next table half-kept", () => {
+    setUp();
+    file(true);
+    onWorkerMessage({ t: "loaded", keep: true, stats: { bytes: 11, nodes: 6, parseMs: 1 }, total: 9, tabularRoot: false });
+    onWorkerMessage({ t: "tableMeta", path: ["users"], columns: [], count: 0 });
+    expect(view.value).toBe("tree");
+    onWorkerMessage({ t: "tableMeta", path: ["other"], columns: ["x"], count: 2 });
+    expect(view.value).toBe("table");
+    expect(tableSort.value).toBeNull();
+    expect(tableFilters.value).toEqual({});
+  });
+
+  test("a reload under the size limit clears the too-large view", () => {
+    setUp();
+    tooLarge.value = 600 * 1024 * 1024;
+    file(true);
+    expect(tooLarge.value).toBeNull();
   });
 
   test("a reload without keep resets (Revert)", () => {
