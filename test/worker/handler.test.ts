@@ -217,3 +217,9 @@ test("overlapping keep-loads: the second (selection unknown) keeps the first's s
   const out = send({ t: "load", bytes: reloaded([{ name: "A" }, { name: "B" }, { name: "C" }]), kind: "json", keep: { selected: -1 } });
   expect(out[0]).toMatchObject({ t: "loaded", keep: true, total: 6, focus: 3 });
 });
+
+test("an undo can put back a JSONC value (comments, trailing comma)", () => {
+  const { send } = setup('{"a": 5}');
+  expect(send({ t: "edit", path: ["a"], json: "[1, /* x */ 2,]" })[0]).toMatchObject({ t: "changed" });
+  expect(send({ t: "value", req: 1, path: ["a", 1] })[0]).toMatchObject({ shown: { text: "2" } });
+});

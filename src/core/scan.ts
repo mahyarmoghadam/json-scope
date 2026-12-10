@@ -33,7 +33,7 @@ export function skipComment(t: string, i: number): number {
   const n = t.charCodeAt(i + 1);
   if (t.charCodeAt(i) !== 47 || (n !== 47 && n !== 42)) return i;
   const end = n === 47 ? t.indexOf("\n", i) : t.indexOf("*/", i + 2);
-  return end < 0 ? t.length : n === 47 ? end : end + 2;
+  return end < 0 ? t.length : n === 47 ? (t.charCodeAt(end - 1) === 13 ? end - 1 : end) : end + 2; // CRLF: the \r is the line break's
 }
 
 /** Past whitespace and comments. */

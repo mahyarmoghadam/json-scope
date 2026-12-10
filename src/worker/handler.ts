@@ -1,4 +1,5 @@
 import { visit } from "jsonc-parser";
+import { blankJsonc } from "../core/jsonc";
 import { invalidLine, parseDocument, parseText } from "../core/parse";
 import { MAX_ROWS, TreeModel } from "../core/tree";
 import { formatJsPath, formatJsonPath } from "../core/path";
@@ -33,6 +34,13 @@ const MB = 1024 * 1024;
 const DUP_SCAN_MAX_BYTES = 100 * MB;
 
 /** `copyMax`: longest text "copy" sends to the clipboard, in chars. */
+/** A value with comments or trailing commas (an undo in a JSONC file puts one back); `e` if it is not JSONC either. */
+function jsonc(json: string, e: unknown): unknown {
+  const blanked = blankJsonc(json);
+  if (blanked === json) throw e;
+  return parseText(blanked);
+}
+
 export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_000): (m: ToWorker) => void {
   let root: unknown;
   let tree: TreeModel | null = null;
@@ -144,7 +152,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         return parseText(json);
       } catch (e) {
         // An undo puts back a JSONL line that was invalid.
-        if (op.k !== "insert" || op.line === undefined || !lineKeys || op.parent.length) throw e;
+        if (op.k !== "insert" || op.line === undefined || !lineKeys || op.parent.length) return jsonc(json, e);
         return invalidLine(op.line, json, (e as Error).message);
       }
     };
@@ -274,8 +282,8 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         try {
           v = parseText(m.json);
         } catch (e) {
-          if (m.line === undefined || !lineKeys || m.path.length !== 1) throw e;
-          v = invalidLine(m.line, m.json, (e as Error).message);
+          if (m.line === undefined || !lineKeys || m.path.length !== 1) v = jsonc(m.json, e);
+          else v = invalidLine(m.line, m.json, (e as Error).message);
         }
         const key = m.path[m.path.length - 1], old = valueAt(m.path)[1];
         let focus = -1;

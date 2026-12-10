@@ -54,6 +54,46 @@ test("comments in a block comment's lines or with quotes and brackets are left w
   expect(del(t, ["b"])).toBe('{\n  /* "x": {\n     ] */\n  "a": 1\n}'); // no comment near "b": today's range
 });
 
+test("review: plain JSON with // or /* in a string deletes as before", () => {
+  expect(del('{"a": 1, "url": "http://x"}', ["url"])).toBe('{"a": 1}');
+  expect(del('["a", "src/**/*.ts"]', [1])).toBe('["a"]');
+  expect(del('{"a":1,"repo":{"url":"https://x/y"}}', ["repo"])).toBe('{"a":1}');
+  expect(applyEdit('{"a":1,"u":"http://x"}', editOf(deleteEdit('{"a":1,"u":"http://x"}', "jsonl", [0, "u"])))).toBe('{"a":1}');
+});
+
+test("review: a comment between a value and its comma", () => {
+  expect(del('{\n  "a": 1 /* px */,\n  "b": 2\n}', ["a"])).toBe('{\n  "b": 2\n}');
+  expect(del("[1 /*c*/, 2]", [0])).toBe("[2]");
+  expect(add('{\n  "a": 1 /* px */,\n}', [], "b", "2")).toBe('{\n  "a": 1 /* px */,\n  "b": 2,\n}');
+});
+
+test("review: add never lands inside a // comment", () => {
+  expect(add('[\n  "plain",\n  /* x */ null, // note\n]', [], undefined, "3")).toBe('[\n  "plain",\n  /* x */ null, // note\n  3,\n]');
+  expect(add('{"a": 1 // c\n}', [], "b", "2")).toBe('{"a": 1, // c\n"b": 2\n}');
+});
+
+test("review: a comma on the line after a // comment goes with the member", () => {
+  expect(del('[\n  "x" // c0\n, // c1\n  2\n]', [0])).toBe("[\n // c1\n  2\n]");
+  expect(del("[/*a*/ 1 // x\n, 2]", [0])).toBe("[/*a*/ \n 2]");
+  expect(del('{\n  "a": 1,\n  "c": 2 // c\n, /* t */\n}', ["c"])).toBe('{\n  "a": 1,\n /* t */\n}');
+});
+
+test("review: CRLF stays CRLF", () => {
+  expect(add('{\r\n  "a": 1, // note\r\n  "b": 2 // last\r\n}', [], "c", "3")).toBe('{\r\n  "a": 1, // note\r\n  "b": 2, // last\r\n  "c": 3\r\n}');
+  expect(add("{\r\n  // none yet\r\n}", [], "k", "1")).toBe('{\r\n  // none yet\r\n  "k": 1\r\n}');
+  expect(del("[\r\n  /*x*/ 1, // one\r\n  2\r\n]", [0])).toBe("[\r\n  /*x*/ \r\n  2\r\n]");
+});
+
+test("review: add does not copy comments between the last key and its value", () => {
+  expect(add('{"a" /*x*/ : /*y*/ 1}', [], "b", "2")).toBe('{"a" /*x*/ : /*y*/ 1,"b": 2}');
+  expect(add('{\n  "a": // why\n    1\n}', [], "b", "2")).toBe('{\n  "a": // why\n    1,\n  "b": 2\n}');
+});
+
+test("review: on a shared line, a comment before the next member stays with it", () => {
+  expect(del("[1, /* second */ 2]", [0])).toBe("[/* second */ 2]");
+  expect(del('{"a": 1, /* about b */ "b": 2}', ["a"])).toBe('{/* about b */ "b": 2}');
+});
+
 test("every delete in a JSONC text gives valid JSONC with the member gone", () => {
   const J = '{\n  // "x": {\n  "a": /* } */ 1, // ]\n  "b": [1, /* , */ 2,],\n  "c": "//", /* "d": 0 */\n  "e": {"f": 1,}, // e\n}';
   const d = data(J);
