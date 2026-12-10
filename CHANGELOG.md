@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.0 — 2026-12-10
+
+- Delete, rename and add: right-click a row in the tree or search results for **Delete**, **Rename Key…**, **Add Property…** and **Add Item…**, or a table row for **Delete Row** and **Add Row…**. Top-level rows also have **Add at Top Level…** (**Add Line…** in JSONL files). Keys: `Delete`, `F2` (rename, in the tree) and `Insert` (on a value, adds to its parent).
+- Rename and Add ask in VS Code's input box: Rename is prefilled with the key, and a value must be valid JSON before anything changes. New members go at the end of their object or array. A key that already exists is refused.
+- Built for very large files: only the touched spot of the file changes (commas, indentation, line endings and the rest of the file stay as they were), and nothing is parsed again. The tree, the table with its sort and filters, search results and the selection follow at once, even on a million-row table.
+- Each operation is one undo step. Undo puts back the exact text and the same data without re-reading the file. Undo is refused if the file was re-read from disk in the meantime.
+- Search results now stay up to date after edits too.
+- Finding a value in a large file is about five times faster, which also speeds up value edits.
+
 ## 0.5.0 — 2026-12-10
 
 - When the file changes on disk (an API response regenerated, say), the view reloads by itself and keeps your place: expanded nodes, the selected node (or its nearest parent if it is gone), the table with its sort, filters and selected row, and your search, which runs again on the new content. An open value editor stays open.
