@@ -498,7 +498,155 @@ const tests: [string, () => Promise<void>][] = [
     delete p.post;
     await done();
   }],
+  ["structural: delete, undo, redo", async () => {
+    const uri = tempFile("s1.json", smallJson()), original = smallJson();
+    const { p, doc } = await openDoc(uri);
+    const posted = spy(p);
+    await p.structural(doc, "delete", { path: ["s"], type: "string", key: "s" });
+    await waitFor(() => isDirty(uri), "dirty");
+    assert.deepStrictEqual(JSON.parse(doc.text), { result: JSON.parse(original).result });
+    assert.ok(posted.some((m) => m.t === "edited" && m.op?.k === "remove"), "the worker is told");
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => doc.text === original, "undo restores the exact text");
+    assert.ok(posted.some((m) => m.t === "edited" && m.op?.k === "insert" && m.undo), "the inverse goes to the worker");
+    await vscode.commands.executeCommand("redo");
+    await waitFor(() => doc.text !== original, "redo");
+    assert.deepStrictEqual(JSON.parse(doc.text), { result: JSON.parse(original).result });
+    delete p.post;
+    await discard(uri);
+  }],
+  ["structural: rename prompts with the key, refuses an existing key", async () => {
+    const uri = tempFile("s2.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    const posted = spy(p), keep = p.opPrompt.key, asked: (string | undefined)[] = [];
+    let answer = "result";
+    p.opPrompt.key = async (v?: string) => { asked.push(v); return answer; };
+    await p.structural(doc, "renameKey", { path: ["s"], type: "string", key: "s" });
+    assert.deepStrictEqual(asked, ["s"]);
+    assert.ok(posted.some((m) => m.t === "opDone"), "refused: the webview may send the next one");
+    assert.ok(!isDirty(uri));
+    answer = "t";
+    await p.structural(doc, "renameKey", { path: ["s"], type: "string", key: "s" });
+    await waitFor(() => isDirty(uri), "dirty");
+    assert.ok(doc.text.includes('"t": "ok"'));
+    p.opPrompt.key = keep;
+    delete p.post;
+    await discard(uri);
+  }],
+  ["structural: add property and add item; save writes them", async () => {
+    const uri = tempFile("s3.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    const { key, value } = p.opPrompt, prefills: string[] = [];
+    p.opPrompt.key = async () => "k";
+    p.opPrompt.value = async (prefill: string) => { prefills.push(prefill); return prefills.length === 1 ? '{"x":1}' : "5"; };
+    await p.structural(doc, "addProperty", { path: ["result"], type: "object", key: "result" });
+    await p.structural(doc, "addItem", { path: ["result", "items", 1, "tags"], type: "array", key: "tags" });
+    assert.deepStrictEqual(prefills, ["null", "null"]);
+    await waitFor(() => isDirty(uri), "dirty");
+    await vscode.workspace.save(uri);
+    await waitFor(() => !isDirty(uri), "save");
+    const saved = JSON.parse(fs.readFileSync(uri.fsPath, "utf8"));
+    assert.deepStrictEqual(saved.result.k, { x: 1 });
+    assert.deepStrictEqual(saved.result.items[1].tags, [5]);
+    Object.assign(p.opPrompt, { key, value });
+    await discard(uri);
+  }],
+  ["structural: Add Row is prefilled with the table's columns", async () => {
+    const uri = tempFile("s4.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    const { value } = p.opPrompt, prefills: string[] = [];
+    p.opPrompt.value = async (prefill: string) => { prefills.push(prefill); return undefined; };
+    await p.structural(doc, "addRow", { path: ["result", "items"], type: "array", key: "items", cols: ["id", "name"] });
+    assert.deepStrictEqual(prefills, ['{"id": null, "name": null}']);
+    p.opPrompt.value = value;
+    await discard(uri);
+  }],
+  ["structural: cancel changes nothing", async () => {
+    const uri = tempFile("s5.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    const posted = spy(p), keep = p.opPrompt.key;
+    p.opPrompt.key = async () => undefined;
+    await p.structural(doc, "addProperty", { path: [], type: "object", key: null });
+    assert.ok(posted.some((m) => m.t === "opDone"));
+    assert.ok(!posted.some((m) => m.t === "edited"));
+    assert.ok(!isDirty(uri));
+    p.opPrompt.key = keep;
+    delete p.post;
+    await discard(uri);
+  }],
+  ["structural: undo of a delete across a reload is refused", async () => {
+    // Saved, then changed outside: the clean tab reloads on its own and VS Code keeps its undo stack.
+    const { p, doc, uri, done } = await watched("s6.json");
+    await p.structural(doc, "delete", { path: ["s"], type: "string", key: "s" });
+    await waitFor(() => isDirty(uri), "dirty");
+    await vscode.workspace.save(uri);
+    await waitFor(() => !isDirty(uri), "save");
+    const loads = doc.loads;
+    rewrite(uri, 5);
+    await waitFor(() => doc.loads > loads, "the reload");
+    await vscode.commands.executeCommand("undo");
+    await sleep(500);
+    const disk = fs.readFileSync(uri.fsPath, "utf8");
+    assert.ok(doc.text === null || doc.text === disk, "the old text was not pasted into the new content");
+    await done();
+  }],
+  ["structural: undo of a value edit across a reload is refused too", async () => {
+    const { p, doc, uri, done } = await watched("s7.json");
+    await p.edit(doc, ["s"], '"mine"');
+    await waitFor(() => isDirty(uri), "dirty");
+    await vscode.workspace.save(uri);
+    await waitFor(() => !isDirty(uri), "save");
+    const loads = doc.loads;
+    // The new file has exactly the text the undo expects at its offset: the text check alone would let it through.
+    fs.writeFileSync(uri.fsPath, fs.readFileSync(uri.fsPath, "utf8").replace('"items"', '"Items"'));
+    await waitFor(() => doc.loads > loads, "the reload");
+    await vscode.commands.executeCommand("undo");
+    await sleep(500);
+    const disk = fs.readFileSync(uri.fsPath, "utf8");
+    assert.ok(doc.text === null || doc.text === disk);
+    await done();
+  }],
+  ["structural: JSONL delete line, undo", async () => {
+    const original = fs.readFileSync(path.join(fixtures, "small.jsonl"), "utf8");
+    const uri = tempFile("s8.jsonl", original);
+    const p = await provider();
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+    await vscode.commands.executeCommand("vscode.open", uri);
+    await waitFor(() => p.stats.size > 0, "the file to load");
+    const doc = p.documents.get(uri.toString());
+    const posted = spy(p);
+    await p.structural(doc, "delete", { path: [2], type: "invalid", key: 3 });
+    await waitFor(() => isDirty(uri), "dirty");
+    assert.strictEqual(doc.text, original.replace('{"id": 3, "event": oops}\n', ""));
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => doc.text === original, "undo");
+    const inv = posted.find((m) => m.t === "edited" && m.op?.k === "insert");
+    assert.deepStrictEqual(inv?.op, { k: "insert", parent: [], index: 2, json: '{"id": 3, "event": oops}', id: inv?.op.id, line: 3 });
+    delete p.post;
+    await discard(uri);
+  }],
+  ["structural: menu wiring", async () => {
+    const all = await vscode.commands.getCommands(true);
+    const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;
+    const menu = pkg.contributes.menus["webview/context"] as { command: string; when?: string }[];
+    const palette = pkg.contributes.menus.commandPalette as { command: string; when?: string }[];
+    for (const c of ["delete", "renameKey", "addProperty", "addItem", "addTop", "addLine", "deleteRow", "addRow"].map((n) => `jsonScope.${n}`)) {
+      assert.ok(all.includes(c), `${c} is registered`);
+      assert.ok(menu.some((m) => m.command === c && m.when), `${c} is in the menu with a when`);
+      assert.ok(palette.some((m) => m.command === c && m.when === "false"), `${c} is hidden from the palette`);
+    }
+  }],
 ];
+
+/** Records what the provider posts to webviews (undo with `delete p.post`). */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function spy(p: any): any[] {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const posted: any[] = [], post = p.post.bind(p);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  p.post = (m: any, panel: any) => { posted.push(m); return post(m, panel); };
+  return posted;
+}
 
 export async function run(): Promise<void> {
   let failed = 0;

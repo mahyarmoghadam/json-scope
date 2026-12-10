@@ -35,6 +35,13 @@ export class JsonScopeDocument implements vscode.CustomDocument {
   changes = 0;
   savedAt = 0;
   get dirty(): boolean { return this.changes !== this.savedAt; }
+  /**
+   * Bumped when the text is read again and may not be the one the undo records were made against (it had unsaved edits
+   * when dropped, or the file changed since): records from an older generation are refused.
+   */
+  generation = 0;
+  /** The mtime of the text last dropped without unsaved edits (read back unchanged: same generation); -1: none. */
+  private forgottenAt = -1;
   /** How often the content was sent to the webview (read by the integration tests). */
   loads = 0;
   private loading: Promise<string> | null = null;
@@ -63,6 +70,7 @@ export class JsonScopeDocument implements vscode.CustomDocument {
       const [{ mtime }, bytes] = await Promise.all([vscode.workspace.fs.stat(this.uri), vscode.workspace.fs.readFile(this.uri)]);
       this.bom = hasBom(bytes);
       this.text = decode(bytes);
+      if (mtime !== this.forgottenAt) this.generation++;
       this.mtime = mtime;
       this.loading = null;
       return this.text;
@@ -83,6 +91,7 @@ export class JsonScopeDocument implements vscode.CustomDocument {
 
   /** Forgets unsaved edits: the next read comes from disk. */
   forget(): void {
+    if (this.text !== null) this.forgottenAt = this.dirty ? -1 : this.mtime;
     this.text = null;
     this.mtime = 0;
   }

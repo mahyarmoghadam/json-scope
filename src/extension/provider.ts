@@ -1,9 +1,11 @@
 import * as vscode from "vscode";
-import { applyRecord, makeEdit, type EditRecord } from "../core/document";
+import { applyRecord, lineAt, makeEdit, type EditRecord } from "../core/document";
 import { jsonError } from "../core/edit";
+import type { TreeOp } from "../core/ops";
+import { deleteEdit, insertEdit, renameEdit } from "../core/structure";
 import { formatJsonPath } from "../core/path";
 import type { Seg, Stats } from "../core/types";
-import type { FromWebview, ToWebview } from "../shared/protocol";
+import type { FromWebview, OpName, OpTarget, ToWebview } from "../shared/protocol";
 import { backupId, JsonScopeDocument, kindOf } from "./document";
 import { getHtml } from "./html";
 
@@ -24,6 +26,18 @@ export const unsavedPrompt = {
 export const changedPrompt = {
   ask: (name: string): Thenable<string | undefined> => vscode.window.showWarningMessage(`${name} changed on disk.`, "Reload", "Keep Mine"),
 };
+
+/** The input boxes of Rename and Add (replaceable in tests). `key`: Rename prefills (and selects) the current key. */
+export const opPrompt = {
+  key: (value?: string): Thenable<string | undefined> =>
+    vscode.window.showInputBox({ prompt: "Key", value, valueSelection: value === undefined ? undefined : [0, value.length] }),
+  value: (prefill: string): Thenable<string | undefined> => vscode.window.showInputBox({
+    prompt: "Value (JSON)", value: prefill, valueSelection: [0, prefill.length],
+    validateInput: (v) => { const e = jsonError(v); return e ? `Not valid JSON: ${e}` : null; },
+  }),
+};
+
+const OPS: readonly OpName[] = ["delete", "renameKey", "addProperty", "addItem", "addTop", "deleteRow", "addRow"];
 
 /** How long after the last change event the file is checked: a file written in several bursts reloads once. */
 export const RELOAD_DELAY_MS = 300;
@@ -69,6 +83,9 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
   /** For the integration tests. */
   readonly unsavedPrompt = unsavedPrompt;
   readonly changedPrompt = changedPrompt;
+  readonly opPrompt = opPrompt;
+  /** Undo record ids: the worker keeps a removed value under its record's id, so undo puts back the same value. */
+  private nextId = 1;
   private readonly checkTimers = new WeakMap<JsonScopeDocument, ReturnType<typeof setTimeout>>();
   /** Per document, the outside change already asked about (by mtime): asked once while the tab stays dirty. */
   private readonly askedAbout = new WeakMap<JsonScopeDocument, number>();
@@ -104,19 +121,90 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
       const err = jsonError(json);
       if (err) throw new Error(`Not valid JSON: ${err}`);
       await doc.ensureText();
-      const r = makeEdit(doc.text!, doc.kind, path, json);
+      const r = makeEdit(doc.text!, doc.kind, path, json, doc.generation);
       if (!r) throw new Error("That value is no longer in the file. Was it changed outside JSON Scope?");
-      doc.text = applyRecord(doc.text!, r, "redo");
-      if (doc.savedAt > doc.changes) doc.savedAt = -1; // the saved state was in the redo branch this edit drops
-      doc.changes++;
-      this.changed.fire({
-        document: doc, label: `Edit ${formatJsonPath(path)}`,
-        // Counted when VS Code moves (even if step then refuses), as VS Code's own dirty state does.
-        undo: () => { doc.changes--; return this.enqueue(doc, () => this.step(doc, r, "undo")); },
-        redo: () => { doc.changes++; return this.enqueue(doc, () => this.step(doc, r, "redo")); },
-      });
+      this.record(doc, r);
       this.postTo(doc, { t: "edited", path, json, line: r.line });
     });
+  }
+
+  /** Applies `r` to the text and puts it on VS Code's undo stack. */
+  private record(doc: JsonScopeDocument, r: EditRecord): void {
+    doc.text = applyRecord(doc.text!, r, "redo");
+    if (doc.savedAt > doc.changes) doc.savedAt = -1; // the saved state was in the redo branch this edit drops
+    doc.changes++;
+    this.changed.fire({
+      document: doc, label: r.label ?? `Edit ${formatJsonPath(r.path)}`,
+      // Counted when VS Code moves (even if step then refuses), as VS Code's own dirty state does.
+      undo: () => { doc.changes--; return this.enqueue(doc, () => this.step(doc, r, "undo")); },
+      redo: () => { doc.changes++; return this.enqueue(doc, () => this.step(doc, r, "redo")); },
+    });
+  }
+
+  /**
+   * Delete, rename or add one node (from the webview's menu or keys): asks for the key and value first (outside the
+   * queue, so an open input box never holds up edits), then changes only that spot of the text, with one undo step.
+   * Cancelled or refused: the webview gets `opDone`; applied: `edited` with the worker's operation.
+   */
+  async structural(doc: JsonScopeDocument, op: OpName, target: OpTarget): Promise<void> {
+    const done = () => this.postTo(doc, { t: "opDone" });
+    try {
+      if (!(await this.runOp(doc, op, target))) done();
+    } catch (err) {
+      done();
+      throw err;
+    }
+  }
+
+  /** false: cancelled or refused (with a message). */
+  private async runOp(doc: JsonScopeDocument, op: OpName, t: OpTarget): Promise<boolean> {
+    const { path } = t, last = path[path.length - 1];
+    let key: string | undefined, json: string | undefined, to: string | undefined;
+    if (op === "renameKey") {
+      if (typeof last !== "string") return false;
+      if ((to = await opPrompt.key(last)) === undefined || to === last) return false;
+    } else if (op !== "delete" && op !== "deleteRow") {
+      const object = op === "addProperty" || (op === "addTop" && t.type === "object" && doc.kind === "json");
+      if (object && (key = await opPrompt.key()) === undefined) return false;
+      const prefill = op === "addRow" && t.cols?.length ? `{${t.cols.map((c) => `${JSON.stringify(c)}: null`).join(", ")}}` : "null";
+      if ((json = (await opPrompt.value(prefill))?.trim()) === undefined || jsonError(json)) return false;
+    }
+    return this.enqueue(doc, async () => {
+      await doc.ensureText();
+      const text = doc.text!, id = this.nextId++, refuse = (msg: string) => { void vscode.window.showWarningMessage(msg); return false; };
+      const gone = () => refuse("That value is no longer in the file. Was it changed outside JSON Scope?");
+      let r: EditRecord;
+      if (op === "delete" || op === "deleteRow") {
+        const d = deleteEdit(text, doc.kind, path);
+        if (!d) return gone();
+        if ("refused" in d) return refuse(d.refused);
+        const parent = path.slice(0, -1), line = doc.kind === "jsonl" && path.length === 1 ? lineAt(text, d.edit.offset) : undefined;
+        r = this.recordOf(text, d.edit, path, `Delete ${formatJsonPath(path)}`, { k: "remove", path, id },
+          { k: "insert", parent, index: d.index, ...(d.key !== undefined ? { key: d.key } : {}), json: d.valueText, id, ...(line ? { line } : {}) });
+      } else if (op === "renameKey") {
+        const e = renameEdit(text, doc.kind, path, to!);
+        if (!e) return gone();
+        if ("refused" in e) return refuse(e.refused);
+        const parent = path.slice(0, -1);
+        r = this.recordOf(text, e, [...parent, to!], `Rename ${formatJsonPath(path)} to ${JSON.stringify(to)}`,
+          { k: "rename", parent, from: last as string, to: to! }, { k: "rename", parent, from: to!, to: last as string });
+      } else {
+        const parent = op === "addTop" ? [] : path, e = insertEdit(text, doc.kind, parent, key, json!);
+        if (!e) return gone();
+        if ("refused" in e) return refuse(e.refused);
+        const at = [...parent, key ?? e.index];
+        r = this.recordOf(text, e.edit, at, `Add ${formatJsonPath(at)}`,
+          { k: "insert", parent, index: e.index, ...(key !== undefined ? { key } : {}), json: json!, id }, { k: "remove", path: at, id });
+      }
+      r.gen = doc.generation;
+      this.record(doc, r);
+      this.postTo(doc, { t: "edited", path: r.path, json: "", op: r.op });
+      return true;
+    });
+  }
+
+  private recordOf(text: string, e: { offset: number; length: number; content: string }, path: Seg[], label: string, op: TreeOp, inverse: TreeOp): EditRecord {
+    return { path, offset: e.offset, oldText: text.slice(e.offset, e.offset + e.length), newText: e.content, gen: 0, op, inverse, label };
   }
 
   /** Runs `change` after the document's earlier changes; each one reads `doc.text` only once it runs. */
@@ -130,12 +218,14 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
   private async step(doc: JsonScopeDocument, r: EditRecord, dir: "undo" | "redo"): Promise<void> {
     await doc.ensureText();
     const text = doc.text!, [from, to] = dir === "undo" ? [r.newText, r.oldText] : [r.oldText, r.newText];
-    if (!text.startsWith(from, r.offset)) {
-      void vscode.window.showWarningMessage(`JSON Scope: can't ${dir} "Edit ${formatJsonPath(r.path)}": that part of the file has changed.`);
+    // An older generation: the text was re-read from disk since (Revert, Reload), so `offset` means nothing now.
+    if (r.gen !== doc.generation || !text.startsWith(from, r.offset)) {
+      void vscode.window.showWarningMessage(`JSON Scope: can't ${dir} "${r.label ?? `Edit ${formatJsonPath(r.path)}`}": that part of the file has changed.`);
       return;
     }
     doc.text = applyRecord(text, r, dir);
-    this.postTo(doc, { t: "edited", path: r.path, json: to, undo: true, line: r.line });
+    const op = dir === "undo" ? r.inverse : r.op;
+    this.postTo(doc, op ? { t: "edited", path: r.path, json: "", undo: true, op } : { t: "edited", path: r.path, json: to, undo: true, line: r.line });
   }
 
   /** Queued with edits and disk checks, so a check never sees the file written but `diskMtime` not yet updated. */
@@ -159,8 +249,8 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
   async revertCustomDocument(doc: JsonScopeDocument): Promise<void> {
     const keep = doc.keepPlace;
     doc.keepPlace = false;
+    doc.forget(); // first: it reads whether the dropped text had unsaved edits
     doc.savedAt = doc.changes;
-    doc.forget();
     const panel = this.panelOf(doc);
     if (panel) await this.load(panel, doc, keep);
   }
@@ -337,6 +427,12 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
           this.post({ t: "editError", message: err instanceof Error ? err.message : String(err) }, panel);
         }
         return;
+      case "op":
+        if (!OPS.includes(m.op) || !isPath(m.target?.path)) return;
+        return this.structural(doc, m.op, {
+          path: m.target.path, type: m.target.type, key: m.target.key,
+          ...(Array.isArray(m.target.cols) && m.target.cols.every((c) => typeof c === "string") ? { cols: m.target.cols } : {}),
+        });
       case "save":
         await vscode.workspace.save(uri);
         return;

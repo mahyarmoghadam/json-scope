@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type { CopyTarget, ToWebview } from "../shared/protocol";
+import type { CopyTarget, OpContext, OpName, ToWebview } from "../shared/protocol";
 import { asked, JsonScopeEditorProvider, MB, openAsText } from "./provider";
 
 type CommandName = Extract<ToWebview, { t: "command" }>["name"];
@@ -40,6 +40,13 @@ function copyTarget(ctx: unknown): CopyTarget | null {
   return typeof c.col === "string" ? { path: c.path, col: c.col } : { path: c.path };
 }
 
+/** Menu entries for structural edits: the webview checks the row is still current and asks the host (one at a time). */
+const OP_COMMANDS: [string, OpName][] = [
+  ["jsonScope.delete", "delete"], ["jsonScope.renameKey", "renameKey"], ["jsonScope.addProperty", "addProperty"],
+  ["jsonScope.addItem", "addItem"], ["jsonScope.addTop", "addTop"], ["jsonScope.addLine", "addTop"],
+  ["jsonScope.deleteRow", "deleteRow"], ["jsonScope.addRow", "addRow"],
+];
+
 const COPY_COMMANDS = { path: "jsonScope.copyPath", jspath: "jsonScope.copyJsPath", key: "jsonScope.copyKey", value: "jsonScope.copyValue" } as const;
 
 export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvider {
@@ -69,6 +76,9 @@ export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvi
         const target = copyTarget(ctx);
         if (target) provider.post({ t: "copyRow", what, ...target });
       })),
+    ...OP_COMMANDS.map(([command, op]) => vscode.commands.registerCommand(command, (ctx?: unknown) => {
+      if (ctx && typeof ctx === "object") provider.post({ t: "opRequest", op, ctx: ctx as OpContext });
+    })),
     vscode.commands.registerCommand("jsonScope.search", toWebview("search")),
     vscode.commands.registerCommand("jsonScope.jsonPath", toWebview("jsonpath")),
     vscode.commands.registerCommand("jsonScope.showTree", toWebview("tree")),

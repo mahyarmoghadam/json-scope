@@ -323,7 +323,7 @@ const rootTypeOf = (path: Seg[], type: ValueType): "object" | "array" =>
 export function nodeContext(path: Seg[], type: ValueType): Omit<OpContext, "webviewSection"> {
   return {
     path, nodeType: type, member: typeof path[path.length - 1] === "string", top: path.length === 1, canDelete: path.length > 0,
-    rootType: rootTypeOf(path, type), v: version.peek(),
+    rootType: rootTypeOf(path, type), jsonl: kind.peek() === "jsonl", v: version.peek(),
   };
 }
 

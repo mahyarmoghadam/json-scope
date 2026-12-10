@@ -53,7 +53,7 @@ export type OpTarget = { path: Seg[]; type: ValueType; key: Seg | null; cols?: s
  */
 export type OpContext = {
   webviewSection: string; index?: number; path: Seg[]; nodeType: ValueType; member: boolean; top: boolean; canDelete: boolean;
-  rootType: "object" | "array"; v: number; cols?: string[];
+  rootType: "object" | "array"; v: number; cols?: string[]; jsonl?: boolean; // jsonl: Add Line… instead of Add at Top Level…
 };
 export type CopyWhat = "path" | "jspath" | "value" | "key";
 /** A tree row by index; or a value by path (search result), optionally a table cell's column of the element there. */

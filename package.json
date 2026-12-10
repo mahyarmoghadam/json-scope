@@ -148,6 +148,46 @@
         "command": "jsonScope.copyValue",
         "title": "Copy Value",
         "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.delete",
+        "title": "Delete",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.renameKey",
+        "title": "Rename Key…",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.addProperty",
+        "title": "Add Property…",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.addItem",
+        "title": "Add Item…",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.addTop",
+        "title": "Add at Top Level…",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.addLine",
+        "title": "Add Line…",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.deleteRow",
+        "title": "Delete Row",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.addRow",
+        "title": "Add Row…",
+        "category": "JSON Scope"
       }
     ],
     "menus": {
@@ -171,6 +211,46 @@
           "command": "jsonScope.copyValue",
           "when": "webviewSection == 'row'",
           "group": "copy@4"
+        },
+        {
+          "command": "jsonScope.delete",
+          "when": "webviewSection == 'row' && !tableRow && canDelete",
+          "group": "edit@1"
+        },
+        {
+          "command": "jsonScope.renameKey",
+          "when": "webviewSection == 'row' && !tableRow && member",
+          "group": "edit@2"
+        },
+        {
+          "command": "jsonScope.addProperty",
+          "when": "webviewSection == 'row' && !tableRow && nodeType == 'object'",
+          "group": "edit@3"
+        },
+        {
+          "command": "jsonScope.addItem",
+          "when": "webviewSection == 'row' && !tableRow && nodeType == 'array'",
+          "group": "edit@4"
+        },
+        {
+          "command": "jsonScope.addTop",
+          "when": "webviewSection == 'row' && !tableRow && top && !jsonl",
+          "group": "edit@5"
+        },
+        {
+          "command": "jsonScope.addLine",
+          "when": "webviewSection == 'row' && !tableRow && top && jsonl",
+          "group": "edit@6"
+        },
+        {
+          "command": "jsonScope.deleteRow",
+          "when": "webviewSection == 'row' && tableRow",
+          "group": "edit@7"
+        },
+        {
+          "command": "jsonScope.addRow",
+          "when": "webviewSection == 'row' && tableRow",
+          "group": "edit@8"
         }
       ],
       "commandPalette": [
@@ -188,6 +268,38 @@
         },
         {
           "command": "jsonScope.copyValue",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.delete",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.renameKey",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.addProperty",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.addItem",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.addTop",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.addLine",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.deleteRow",
+          "when": "false"
+        },
+        {
+          "command": "jsonScope.addRow",
           "when": "false"
         }
       ],
