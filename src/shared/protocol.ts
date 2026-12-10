@@ -11,6 +11,7 @@ export type ToWorker =
   | { t: "reveal"; path: Seg[] }
   | { t: "ancestors"; req: number; index: number }
   | { t: "query"; req: number; mode: "search" | "regex" | "jsonpath"; q: string }
+  | { t: "forgetQuery" } // the search was closed: changes no longer update its results
   | ({ t: "copy"; what: CopyWhat } & CopyTarget)
   | ({ t: "value"; req: number; edit?: true } & CopyTarget) // for the value panel; `edit`: up to EDIT_MAX chars, not PANEL_MAX
   | ({ t: "open" } & CopyTarget) // the whole value, in an editor tab

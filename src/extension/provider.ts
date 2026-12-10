@@ -1,8 +1,7 @@
 import * as vscode from "vscode";
-import { applyRecord, lineAt, makeEdit, type EditRecord } from "../core/document";
+import { structuralChange } from "../core/change";
+import { applyRecord, makeEdit, recordOf, type EditRecord } from "../core/document";
 import { jsonError } from "../core/edit";
-import type { TreeOp } from "../core/ops";
-import { deleteEdit, insertEdit, renameEdit } from "../core/structure";
 import { formatJsonPath } from "../core/path";
 import type { Seg, Stats } from "../core/types";
 import type { FromWebview, OpName, OpTarget, ToWebview } from "../shared/protocol";
@@ -171,40 +170,17 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     }
     return this.enqueue(doc, async () => {
       await doc.ensureText();
-      const text = doc.text!, id = this.nextId++, refuse = (msg: string) => { void vscode.window.showWarningMessage(msg); return false; };
-      const gone = () => refuse("That value is no longer in the file. Was it changed outside JSON Scope?");
-      let r: EditRecord;
-      if (op === "delete" || op === "deleteRow") {
-        const d = deleteEdit(text, doc.kind, path);
-        if (!d) return gone();
-        if ("refused" in d) return refuse(d.refused);
-        const parent = path.slice(0, -1), line = doc.kind === "jsonl" && path.length === 1 ? lineAt(text, d.edit.offset) : undefined;
-        r = this.recordOf(text, d.edit, path, `Delete ${formatJsonPath(path)}`, { k: "remove", path, id },
-          { k: "insert", parent, index: d.index, ...(d.key !== undefined ? { key: d.key } : {}), json: d.valueText, id, ...(line ? { line } : {}) });
-      } else if (op === "renameKey") {
-        const e = renameEdit(text, doc.kind, path, to!);
-        if (!e) return gone();
-        if ("refused" in e) return refuse(e.refused);
-        const parent = path.slice(0, -1);
-        r = this.recordOf(text, e, [...parent, to!], `Rename ${formatJsonPath(path)} to ${JSON.stringify(to)}`,
-          { k: "rename", parent, from: last as string, to: to! }, { k: "rename", parent, from: to!, to: last as string });
-      } else {
-        const parent = op === "addTop" ? [] : path, e = insertEdit(text, doc.kind, parent, key, json!);
-        if (!e) return gone();
-        if ("refused" in e) return refuse(e.refused);
-        const at = [...parent, key ?? e.index];
-        r = this.recordOf(text, e.edit, at, `Add ${formatJsonPath(at)}`,
-          { k: "insert", parent, index: e.index, ...(key !== undefined ? { key } : {}), json: json!, id }, { k: "remove", path: at, id });
-      }
-      r.gen = doc.generation;
+      const text = doc.text!, refuse = (msg: string) => { void vscode.window.showWarningMessage(msg); return false; };
+      const c = structuralChange(text, doc.kind, op === "delete" || op === "deleteRow" ? { k: "delete", path }
+        : op === "renameKey" ? { k: "rename", path, to: to! }
+        : { k: "insert", parent: op === "addTop" ? [] : path, ...(key !== undefined ? { key } : {}), json: json! }, this.nextId++);
+      if (!c) return refuse("That value is no longer in the file. Was it changed outside JSON Scope?");
+      if ("refused" in c) return refuse(c.refused);
+      const r = recordOf(text, c, doc.generation);
       this.record(doc, r);
       this.postTo(doc, { t: "edited", path: r.path, json: "", op: r.op });
       return true;
     });
-  }
-
-  private recordOf(text: string, e: { offset: number; length: number; content: string }, path: Seg[], label: string, op: TreeOp, inverse: TreeOp): EditRecord {
-    return { path, offset: e.offset, oldText: text.slice(e.offset, e.offset + e.length), newText: e.content, gen: 0, op, inverse, label };
   }
 
   /** Runs `change` after the document's earlier changes; each one reads `doc.text` only once it runs. */

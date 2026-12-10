@@ -1,4 +1,5 @@
 import { editAt } from "./edit";
+import type { Change } from "./change";
 import type { TreeOp } from "./ops";
 import type { JsonKind, Seg } from "./types";
 
@@ -13,13 +14,29 @@ export interface EditRecord {
   op?: TreeOp; inverse?: TreeOp; label?: string;
 }
 
+/**
+ * `s` as a string of its own. V8 keeps a whole string alive for any slice of it (13+ chars): an undo record holding a
+ * slice of the file text would keep that version of the file (up to hundreds of MB) for as long as the record lives.
+ * Slicing a concatenation makes V8 flatten it into a new string first, so the result no longer points into the file.
+ */
+export const ownCopy = (s: string): string => (s.length < 13 ? s : (" " + s).slice(1));
+
 /** The edit that puts `json` at `path` in `text` (see editAt); null if nothing is at `path`. */
 export function makeEdit(text: string, kind: JsonKind, path: Seg[], json: string, gen = 0): EditRecord | null {
   const e = editAt(text, kind, path, json);
   if (!e) return null;
-  const r: EditRecord = { path, offset: e.offset, oldText: text.slice(e.offset, e.offset + e.length), newText: e.content, gen };
+  const r: EditRecord = { path, offset: e.offset, oldText: ownCopy(text.slice(e.offset, e.offset + e.length)), newText: ownCopy(e.content), gen };
   if (kind === "jsonl" && path.length === 1) r.line = lineAt(text, e.offset);
   return r;
+}
+
+/** The undo record of a structural change (see core/change). */
+export function recordOf(text: string, c: Change, gen: number): EditRecord {
+  const e = c.edit;
+  return {
+    path: c.path, offset: e.offset, oldText: ownCopy(text.slice(e.offset, e.offset + e.length)), newText: ownCopy(e.content), gen,
+    op: c.op, inverse: c.inverse, label: c.label,
+  };
 }
 
 /** The 1-based line number of `offset` (counted with indexOf: no split of a large text). */

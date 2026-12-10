@@ -178,6 +178,7 @@ export function onHost(m: ToWebview): void {
       });
     }
     tooLarge.value = null;
+    opBusy = false; // an operation still waiting belonged to the old content
     kind.value = m.kind;
     defaultView = m.defaultView;
     const bytes = m.bytes.slice().buffer; // the host's Uint8Array may be a view: give the worker its own buffer
@@ -252,6 +253,8 @@ function onWorker(m: FromWorker): void {
       if (m.applied) opBusy = false;
       if (m.hidden) showNote("The new row is hidden by a filter.");
       return batch(() => {
+        // The table's rows moved: read them again (an empty cache also keeps a quick second Delete from using a stale row).
+        if (m.applied) tableCache.value = new Map();
         if (m.tableFocus !== undefined) tableSel.value = m.tableFocus;
         total.value = m.total;
         rowCache.value = new Map();
@@ -408,6 +411,7 @@ export function rerunQuery(): void {
 export function clearQuery(): void {
   lastQuery = null;
   stale = false;
+  toWorker({ t: "forgetQuery" });
   queryReq = ++nextReq;
   batch(() => {
     hits.value = null;

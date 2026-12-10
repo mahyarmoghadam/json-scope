@@ -13,6 +13,18 @@ const twice = (key: string): Refusal => ({ refused: `This object has "${key}" tw
 const exists = (key: string): Refusal => ({ refused: `"${key}" already exists in this object.` });
 const isWs = (c: number) => c === 32 || c === 10 || c === 13 || c === 9;
 
+/** An array-index-like key ("0", "10"): JavaScript lists these first, in numeric order, whatever their place in the file. */
+const isIndexKey = (k: string) => /^(0|[1-9]\d{0,9})$/.test(k) && Number(k) < 4294967295;
+
+/**
+ * The position of `key` among `keys` (file order, first occurrence; the parsed object's key order follows from it)
+ * in the order the worker's object has them: index-like keys first by number, then the others in file order.
+ */
+export function jsIndex(keys: Iterable<string>, key: string): number {
+  const all = [...keys], ints = all.filter(isIndexKey).sort((a, b) => Number(a) - Number(b));
+  return (isIndexKey(key) ? ints : [...ints, ...all.filter((k) => !isIndexKey(k))]).indexOf(key);
+}
+
 export function deleteEdit(text: string, kind: JsonKind, path: Seg[]): { edit: TextEdit; index: number; key?: string; valueText: string } | Refusal | null {
   if (!path.length) return null;
   const l = locate(text, kind, path);
@@ -25,10 +37,12 @@ export function deleteEdit(text: string, kind: JsonKind, path: Seg[]): { edit: T
   else if (l.next) [from, to] = [m.start, l.next.start]; // the member, its comma and the space before the next one
   else if (l.prev) [from, to] = [l.prev.end, m.end]; // the last one: the comma after the previous member, and it
   else [from, to] = [l.open + 1, l.close]; // the only one: the container becomes {} / []
-  return { edit: { offset: from, length: to - from, content: "" }, index: l.index, ...(key !== undefined ? { key } : {}), valueText };
+  const index = key !== undefined && l.keys ? jsIndex(l.keys, key) : l.index;
+  return { edit: { offset: from, length: to - from, content: "" }, index, ...(key !== undefined ? { key } : {}), valueText };
 }
 
-export function renameEdit(text: string, kind: JsonKind, path: Seg[], to: string): TextEdit | Refusal | null {
+/** `index`: where the key is in the object's key order after the rename; `was`: before (see jsIndex). */
+export function renameEdit(text: string, kind: JsonKind, path: Seg[], to: string): (TextEdit & { index: number; was: number }) | Refusal | null {
   const from = path[path.length - 1];
   if (typeof from !== "string") return null;
   const l = locate(text, kind, path);
@@ -36,7 +50,8 @@ export function renameEdit(text: string, kind: JsonKind, path: Seg[], to: string
   if (l.duplicate) return twice(from);
   const m = l.member;
   if (to !== from && l.keys?.has(to)) return exists(to);
-  return { offset: m.keyStart, length: m.keyEnd - m.keyStart, content: to === from ? text.slice(m.keyStart, m.keyEnd) : JSON.stringify(to) };
+  const keys = [...l.keys!], index = jsIndex(keys.map((k) => (k === from ? to : k)), to), was = jsIndex(keys, from);
+  return { offset: m.keyStart, length: m.keyEnd - m.keyStart, content: to === from ? text.slice(m.keyStart, m.keyEnd) : JSON.stringify(to), index, was };
 }
 
 /** Adds `json` (one line, as typed) at the end of the container at `parent`, as `key` for an object. */
@@ -56,7 +71,7 @@ export function insertEdit(text: string, kind: JsonKind, parent: Seg[], key: str
   if (c.last) {
     // After the last member, with the separator the members use (same line or a new line with their indent).
     const member = key !== undefined ? JSON.stringify(key) + sep + value : value;
-    return { edit: { offset: c.last.end, length: 0, content: "," + leadOf(text, c.last) + member }, index: c.count };
+    return { edit: { offset: c.last.end, length: 0, content: "," + leadOf(text, c.last) + member }, index: key !== undefined ? jsIndex([...c.keys!, key], key) : c.count };
   }
   const inner = { offset: c.open + 1, length: c.close - c.open - 1 };
   if (kind === "jsonl" || !multiLine(text)) {

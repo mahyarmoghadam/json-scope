@@ -214,7 +214,18 @@ export class TreeModel {
     const p = this.shown(parent, parentValue);
     if (!p || (p.index >= 0 && !p.entry.expanded)) return;
     const [start, end, d] = this.childRange(p.index), i = this.childAt(start, end, d, from);
-    if (i >= 0) { this.entries[i].seg = to; this.entries[i].key = to; }
+    if (i < 0) return;
+    this.entries[i].seg = to; this.entries[i].key = to;
+    // An index-like key moves (JavaScript lists those first): the row and its rows go to the key's new place.
+    const want = Object.keys(parentValue as object).indexOf(to);
+    let k = 0;
+    for (let j = start; j < i; j++) if (this.entries[j].depth === d) k++;
+    if (k === want) return;
+    const block = this.entries.splice(i, this.subtreeEnd(i) - i);
+    const [s2, e2] = this.childRange(p.index);
+    let pos = e2;
+    for (let j = s2, n = 0; j < e2; j++) if (this.entries[j].depth === d && n++ === want) { pos = j; break; }
+    this.entries.splice(pos, 0, ...block);
   }
 
   /**

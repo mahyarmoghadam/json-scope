@@ -28,20 +28,29 @@ const matches = (v: unknown, key: Seg | null, test: Test) => (typeof key === "st
 const hitOf = (v: unknown, path: Seg[]): Hit =>
   ({ path, pathText: formatJsonPath(path), key: path.length ? path[path.length - 1] : null, snippet: preview(v), type: typeOf(v) });
 
-/** Adds the matches in `v` (at `path`), in document order, to `out`: all to `total`, the first `limit` to `items`. */
-function searchFrom(v: unknown, path: Seg[], test: Test, limit: number, out: HitList): void {
-  const stack: { v: unknown; path: Seg[] }[] = [{ v, path }];
+interface Frame { c: Record<Seg, unknown>; keys: string[] | null; i: number; n: number }
+const frameOf = (v: unknown): Frame => {
+  const keys = Array.isArray(v) ? null : Object.keys(v as object);
+  return { c: v as Record<Seg, unknown>, keys, i: 0, n: keys ? keys.length : (v as unknown[]).length };
+};
+
+/**
+ * Adds the matches in `v` (at `base`), in document order, to `out`: all to `total`, the first `limit` to `items`.
+ * One path is kept up to date while walking (a copy only for a listed hit): no array per value on large trees.
+ */
+function searchFrom(v: unknown, base: Seg[], test: Test, limit: number, out: HitList): void {
+  const path = base.slice();
+  const hit = (x: unknown) => { out.total++; if (out.items.length < limit) out.items.push(hitOf(x, path.slice())); };
+  if (matches(v, path.length ? path[path.length - 1] : null, test)) hit(v);
+  if (leafText(v) !== null) return;
+  const stack = [frameOf(v)];
   while (stack.length) {
-    const { v, path } = stack.pop()!;
-    if (matches(v, path.length ? path[path.length - 1] : null, test)) {
-      out.total++;
-      if (out.items.length < limit) out.items.push(hitOf(v, path));
-    }
-    if (leafText(v) !== null) continue;
-    const o = v as Record<string, unknown>;
-    // push in reverse so pop yields document order
-    if (Array.isArray(v)) for (let i = v.length - 1; i >= 0; i--) stack.push({ v: v[i], path: [...path, i] });
-    else { const ks = Object.keys(o); for (let i = ks.length - 1; i >= 0; i--) stack.push({ v: o[ks[i]], path: [...path, ks[i]] }); }
+    const f = stack[stack.length - 1];
+    if (f.i === f.n) { stack.pop(); if (stack.length) path.pop(); continue; }
+    const i = f.i++, seg: Seg = f.keys ? f.keys[i] : i, x = f.c[seg];
+    path.push(seg);
+    if (matches(x, seg, test)) hit(x);
+    if (leafText(x) === null) stack.push(frameOf(x)); else path.pop();
   }
 }
 
@@ -80,7 +89,12 @@ export function updateHits(hits: HitList, change: HitChange, root: unknown, quer
   const limit = opts.limit ?? 1000, test = matcher(query, opts);
   let items = hits.items, total = hits.total;
   const count = (v: unknown, path: Seg[]) => { const o: HitList = { items: [], total: 0, capped: false }; searchFrom(v, path, test, 0, o); return o.total; };
-  const remove = (path: Seg[], v: unknown) => { total -= count(v, path); items = items.filter((h) => !startsWith(h.path, path)); };
+  // Every match listed (not capped): the ones under `path` are the listed ones, no need to walk its values.
+  const remove = (path: Seg[], v: unknown) => {
+    const kept = items.filter((h) => !startsWith(h.path, path));
+    total -= hits.total === hits.items.length ? items.length - kept.length : count(v, path);
+    items = kept;
+  };
   const add = (found: Hit[], n: number, at: Seg[]) => {
     // Matches not shown come after the last shown one: new hits after it would have to go among them, so they are only counted.
     const hidden = total > items.length;

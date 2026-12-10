@@ -5,12 +5,13 @@ import type { Seg } from "./types";
  * remove: `id` is the undo record, under which the removed value is kept so an undo re-inserts it without parsing.
  * insert: at `index` among the container's members (objects: `key`, its position in key order); `id`: restore the kept
  * value if there is one, else parse `json`; `line`: a whole JSONL line (1-based), which may be invalid (an undo).
- * rename: the key keeps its position.
+ * rename: the key keeps its position; `index`: its position after the rename, if that can differ (an index-like key,
+ * which JavaScript lists first).
  */
 export type TreeOp =
   | { k: "remove"; path: Seg[]; id: number }
   | { k: "insert"; parent: Seg[]; index: number; key?: string; json: string; id?: number; line?: number }
-  | { k: "rename"; parent: Seg[]; from: string; to: string };
+  | { k: "rename"; parent: Seg[]; from: string; to: string; index?: number };
 
 /** The node the operation creates, removes or renames (rename: its new path). */
 export const opPath = (op: TreeOp): Seg[] =>
@@ -68,6 +69,11 @@ export function applyOp(root: unknown, op: TreeOp, kept: Map<number, unknown>, p
     return { root: setAt(root, op.parent, objectOf(entries)), value };
   }
   const o = valueAt(root, op.parent) as Record<string, unknown>;
-  const rebuilt = objectOf(Object.keys(o).map((k): [string, unknown] => [k === op.from ? op.to : k, o[k]]));
+  const entries = Object.keys(o).map((k): [string, unknown] => [k === op.from ? op.to : k, o[k]]);
+  if (op.index !== undefined) {
+    const at = entries.findIndex(([k]) => k === op.to);
+    entries.splice(op.index, 0, ...entries.splice(at, 1));
+  }
+  const rebuilt = objectOf(entries);
   return { root: setAt(root, op.parent, rebuilt), value: rebuilt[op.to] };
 }

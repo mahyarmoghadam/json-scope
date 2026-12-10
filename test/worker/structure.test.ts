@@ -1,4 +1,6 @@
-import { beforeEach, expect, test, vi } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { structuralChange, type ChangeRequest } from "../../src/core/change";
+import { applyEdit } from "../../src/core/edit";
 import { search } from "../../src/core/search";
 import type { FromWorker, ToWorker } from "../../src/shared/protocol";
 
@@ -137,4 +139,57 @@ test("kept values are dropped on load", () => {
   expect(probe.parses).toBe(1);
   send({ t: "toggle", index: 0, expand: true });
   expect(rows()[1].preview).toBe("5");
+});
+
+describe("the host's change and the worker's tree agree with a fresh load", () => {
+  const view = (text: string, kind: "json" | "jsonl") => setup(text, kind).rows().map((r) => [r.key, r.preview, r.path]);
+  function roundTrip(text: string, req: ChangeRequest, kind: "json" | "jsonl" = "json") {
+    const c = structuralChange(text, kind, req, 1);
+    if (!c || "refused" in c) throw new Error("no change: " + JSON.stringify(c));
+    const s = setup(text, kind), after = applyEdit(text, c.edit);
+    s.send({ t: "apply", op: c.op });
+    expect(s.rows().map((r) => [r.key, r.preview, r.path])).toEqual(view(after, kind));
+    s.send({ t: "apply", op: c.inverse });
+    expect(s.rows().map((r) => [r.key, r.preview, r.path])).toEqual(view(text, kind));
+  }
+
+  test("number-like keys, which JavaScript puts first", () => {
+    const t = '{"name":1,"10":2,"2":3}';
+    roundTrip(t, { k: "delete", path: ["name"] });
+    roundTrip(t, { k: "delete", path: ["10"] });
+    roundTrip(t, { k: "insert", parent: [], key: "0", json: "0" });
+    roundTrip(t, { k: "insert", parent: [], key: "a", json: "0" });
+    roundTrip(t, { k: "rename", path: ["2"], to: "x" });
+    roundTrip(t, { k: "rename", path: ["name"], to: "5" });
+    roundTrip('{"name":{}}', { k: "insert", parent: [], key: "0", json: "1" });
+  });
+
+  test("a duplicated sibling key", () => {
+    roundTrip('{"a":1,"b":2,"a":3,"c":4}', { k: "delete", path: ["b"] });
+    roundTrip('{"a":1,"b":2,"a":3,"c":4}', { k: "insert", parent: [], key: "d", json: "5" });
+  });
+
+  test("arrays and JSONL lines", () => {
+    roundTrip("[1,2,3]", { k: "delete", path: [1] });
+    roundTrip("[1,2,3]", { k: "insert", parent: [], json: "4" });
+    roundTrip('{"a":1}\noops\n{"a":3}\n', { k: "delete", path: [1] }, "jsonl");
+    roundTrip('{"a":1}\n{"a":3}\n', { k: "insert", parent: [], json: '{"n":1}' }, "jsonl");
+  });
+});
+
+test("an apply always answers changed (applied), even when it fails or nothing is loaded", () => {
+  const { send } = setup({ a: [1] });
+  const out = send({ t: "apply", op: { k: "remove", path: ["gone", 3], id: 1 } });
+  expect(out.find((m) => m.t === "warn")).toBeTruthy();
+  expect(out.find((m) => m.t === "changed")).toMatchObject({ applied: true });
+  const bad = setup("{oops");
+  expect(bad.send({ t: "apply", op: { k: "remove", path: ["a"], id: 1 } })).toEqual([{ t: "changed", total: 0, applied: true }]);
+});
+
+test("after a root value edit, the tree and later operations use the new root", () => {
+  const { send, rows } = setup({ a: 1 });
+  send({ t: "edit", path: [], json: '{"x":1,"y":2}' });
+  expect(rows().map((r) => r.key)).toEqual(["x", "y"]);
+  send({ t: "apply", op: { k: "remove", path: ["x"], id: 1 } });
+  expect(rows().map((r) => r.key)).toEqual(["y"]);
 });

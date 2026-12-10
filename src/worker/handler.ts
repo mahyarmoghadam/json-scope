@@ -79,11 +79,13 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
       }
       return;
     }
-    if (!tree) return;
+    // An apply is always answered: the webview sends no other operation until it is.
+    if (!tree) { if (m.t === "apply") post({ t: "changed", total: 0, applied: true }); return; }
     try {
       request(tree, m);
     } catch (e) {
       post({ t: "warn", message: `JSON Scope: ${e instanceof Error ? e.message : String(e)}` });
+      if (m.t === "apply") post({ t: "changed", total: tree.length, applied: true });
     }
   };
 
@@ -93,6 +95,11 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
     const v = path.reduce<unknown>(own, root);
     if (col === undefined || (col === "value" && (v === null || typeof v !== "object" || Array.isArray(v)))) return [path, v];
     return [[...path, col], Array.isArray(v) ? undefined : own(v, col)];
+  }
+
+  function newTree(): TreeModel {
+    tree = new TreeModel(root, { lineKeys });
+    return tree;
   }
 
   /** Where the selection goes after removing `path` (read before it goes): the next sibling, else the previous, else the parent. */
@@ -210,6 +217,9 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         post(i < 0 ? { t: "changed", total: tree.length } : { t: "changed", total: tree.length, focus: i });
         break;
       }
+      case "forgetQuery":
+        query = null;
+        break;
       case "query":
         try {
           query = null;
@@ -269,7 +279,8 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         }
         const key = m.path[m.path.length - 1], old = valueAt(m.path)[1];
         let focus = -1;
-        if (!m.path.length) { root = v; tree = new TreeModel(root, { lineKeys }); }
+        // The handler's tree, not just this call's parameter: later requests use the new one.
+        if (!m.path.length) { root = v; tree = newTree(); }
         else {
           const parent = valueAt(m.path.slice(0, -1))[1];
           if (parent === null || typeof parent !== "object") break;

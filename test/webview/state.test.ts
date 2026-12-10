@@ -5,7 +5,7 @@ import type { FromWebview, OpTarget, ToWorker } from "../../src/shared/protocol"
 import { isSaveKey, isUndoRedoKey } from "../../src/webview/query";
 import {
   attachWorker, clearQuery, queryMode, requestOp, rerun, version,
-  error, hits, note, onHost, onWorkerMessage, panelEdit, resultSel, runQuery, saveEdit, searching, selected, setHost, stats, table, tableCol,
+  tableCache, error, hits, note, onHost, onWorkerMessage, panelEdit, resultSel, runQuery, saveEdit, searching, selected, setHost, stats, table, tableCol,
   tableFilters, tableSel, tableSort, tooLarge, view, type PanelEdit,
 } from "../../src/webview/state";
 
@@ -243,6 +243,19 @@ describe("structural operations", () => {
     expect(rerun.keepSelection).toBe(true);
     expect(toW.filter((m) => m.t === "query")).toHaveLength(1); // only runQuery's: the worker updates text hits itself
     clearQuery();
+  });
+
+  test("after an operation the table's rows are read again before the next one can use them", () => {
+    tableCache.value = new Map([[0, { cells: ["r3"], types: ["string"], source: 3 }], [1, { cells: ["r1"], types: ["string"], source: 1 }]]);
+    onWorkerMessage({ t: "changed", total: 3, tableFocus: 1, applied: true });
+    expect(tableCache.value.size).toBe(0); // a quick second Delete finds no row (no stale path) until tableRows comes
+  });
+
+  test("a failed apply, or a new file, releases the gate", () => {
+    requestOp("delete", target);
+    onHost({ t: "file", bytes: new Uint8Array(), kind: "json", defaultView: "auto" });
+    requestOp("delete", target);
+    expect(ops()).toHaveLength(2);
   });
 
   test("table focus and hidden note", () => {
