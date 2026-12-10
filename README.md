@@ -19,7 +19,7 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 - **Delete, rename and add.** Right-click a row (tree or search results) for **Delete**, **Rename Key…**, **Add Property…** and **Add Item…**, or a table row for **Delete Row** and **Add Row…**; top-level rows also have **Add at Top Level…** (**Add Line…** in JSONL). Keys: `Delete`, `F2` (rename, in the tree) and `Insert` (on a value, adds to its parent). Rename and Add ask in VS Code's input box; the value must be valid JSON. New members go at the end of their object or array. Only that spot of the file changes, even in very large files, with no re-parse: the tree, the table (its sort and filters too), search results and the selection follow at once. Each one is a single undo step.
 - **Format, Minify and Sort Keys.** From the editor's **…** menu or the Command Palette. Each one asks whether to change this file (one undo step) or open the result in a new tab. Format uses the file's own indent (a file on one line gets your editor's indent setting), Minify puts it on one line, Sort Keys sorts the keys of every object and keeps the layout. Values are copied exactly as written: big numbers, `1.50`, escapes and duplicate keys are kept. JSONL files are minified and sorted line by line; Format puts their lines into one formatted JSON array in a new tab. A result over 50 MB is too large for an untitled tab: you choose where to save it, and it opens in JSON Scope. It runs in the background with a **Cancel** button, so VS Code stays responsive on large files.
 - **Auto-reload.** When the file changes on disk (an API response regenerated, say), the view reloads and keeps your place: expanded nodes, the selected node, the table with its sort and filters, and your search. With unsaved edits it asks first: **Reload** drops them, **Keep Mine** keeps them; saving still asks before overwriting.
-- **Search.** Matches keys and values, case-insensitive, with an optional regex mode. Each result shows its path, with the match highlighted. Click a result or move with `↑` `↓` to see its value in the value panel; the tree icon, double-click or `Enter` reveals it in the tree.
+- **Search.** Matches keys and values, case-insensitive, with an optional regex mode. Each result shows its path, with the match highlighted. Click a result or move with `↑` `↓` to see its value in the value panel; the tree icon, double-click or `Enter` reveals it in the tree. While a search has results, its matches are highlighted in the tree too, and `F3` / `Shift+F3` go to the next or previous match.
 - **JSONPath.** Recursive descent, slices, negative indexes, filters and regex. Filters run without JavaScript `eval`.
 - **Navigation and copy.** A clickable breadcrumb shows the selected path. You can copy the path (`$.orders[3].customer.name`), the JS path (`data.orders[3].customer.name`), the value or the key, from the bottom bar or by right-clicking a tree row, a search result or a table cell.
 - **Comments and trailing commas (JSONC).** Files such as `tsconfig.json` or VS Code's `settings.json`, with `//` and `/* */` comments and trailing commas, open, search and edit like any JSON file. Comments stay in the file: an edit changes only its spot, and deleting a member takes only its own comments (the lines directly above it and the rest of its line). Comments are not shown in the tree. Format, Minify and Sort Keys are refused on these files, since they would remove the comments.
@@ -53,6 +53,7 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 | `Enter` (query bar) | Run the query. Search also runs as you type, except on files over 100 MB. |
 | `Esc` (query bar) | Clear the query and return to the tree |
 | `Esc` (tree) | Return to the search results (also the **Results** button in the toolbar) |
+| `F3` / `Shift+F3` | Go to the next / previous search match in the tree |
 | `↑` `↓` | Move the selection |
 | `←` `→` | Collapse or go to the parent; expand or go to the first child |
 | `Enter` | Expand or collapse the node. In results and the table, reveal the row in the tree. |
@@ -93,6 +94,7 @@ Reference machine: a laptop with 16 GB RAM. The whole file is held in memory and
 - Format, Minify and Sort Keys need several times the file's size in memory while they run (about 1.3 GB for Format of a 200 MB file), and in place they keep the file as it was for undo: one more copy while it is on the undo stack.
 - Sort Keys orders keys by character code, so `"10"` comes before `"9"` in the file (the tree still lists number-like keys first, as JavaScript does). It re-indents the whole file with its first indent, so a file with one record per line comes out fully expanded.
 - JSON5 is supported only as far as comments and trailing commas go: single quotes, keys without quotes, hex numbers, `Infinity` and `NaN` show the error view. JSONL lines with comments are invalid lines.
+- `F3` / `Shift+F3` go through the listed matches, at most the first 1,000.
 - A file whose top level has more than about 1.5 million items or lines cannot be scrolled to the end. Expand all stops after 1,000,000 rows.
 
 ## Privacy
@@ -103,17 +105,16 @@ No network requests. No telemetry. Your files never leave your machine.
 
 In the order planned, one release each:
 
-1. Search matches highlighted in the tree, with `F3` / `Shift+F3` to jump between them.
-2. Go to path: type a path such as `$.orders[3].customer` and jump to it.
-3. Remember expanded nodes, the selection and the view between sessions.
-4. Keyboard shortcut help, and the breadcrumb and path bar merged into one.
-5. Export a table as CSV.
-6. Flatten nested objects into table columns.
-7. Hide, reorder and pin table columns.
-8. Column statistics: counts, distinct values, min and max.
-9. Decode values on hover: timestamps, Base64 and more.
-10. Generate types (TypeScript and others) from JSON.
-11. Compare two JSON files.
+1. Go to path: type a path such as `$.orders[3].customer` and jump to it.
+2. Remember expanded nodes, the selection and the view between sessions.
+3. Keyboard shortcut help, and the breadcrumb and path bar merged into one.
+4. Export a table as CSV.
+5. Flatten nested objects into table columns.
+6. Hide, reorder and pin table columns.
+7. Column statistics: counts, distinct values, min and max.
+8. Decode values on hover: timestamps, Base64 and more.
+9. Generate types (TypeScript and others) from JSON.
+10. Compare two JSON files.
 
 ## License
 

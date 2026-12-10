@@ -211,10 +211,12 @@ input[aria-invalid="true"] { border-color: var(--vscode-inputValidation-errorBor
 .count-text { margin: 0; padding: 0 8px; height: 22px; line-height: 22px; color: var(--vscode-descriptionForeground); }
 .list { flex: 1; overflow: auto; position: relative; }
 .result { padding: 0 8px; cursor: pointer; }
-.result mark {
+.result mark, .tree mark {
   color: inherit; background: var(--vscode-editor-findMatchHighlightBackground, rgba(234, 92, 0, 0.33));
   outline: 1px solid var(--vscode-editor-findMatchHighlightBorder, transparent); border-radius: 2px;
 }
+/* A listed search match: a bar on the left, like the editor's find marks in the overview ruler. */
+.tree .row.hit { box-shadow: inset 3px 0 0 var(--vscode-editorOverviewRuler-findMatchForeground, rgba(209, 134, 22, 0.8)); }
 .result .reveal {
   flex: none; margin-left: auto; padding: 0 4px; height: 20px; line-height: 18px;
   color: inherit; background: none; border: none; visibility: hidden;

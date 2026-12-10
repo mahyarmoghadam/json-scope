@@ -1,6 +1,7 @@
 import { useEffect } from "preact/hooks";
 import type { Row } from "../core/types";
-import { deepExpand, hits, nodeContext, opKey, requestWindow, rowCache, select, selected, selectParent, toggle, toWorker, total, version, view } from "./state";
+import { deepExpand, hitPaths, hitPattern, hits, nodeContext, opKey, requestWindow, rowCache, select, selected, selectParent, toggle, toWorker, total, version, view } from "./state";
+import { marked } from "./Results";
 import { useViewport } from "./viewport";
 import { keyAction, ROW_H } from "./virtual";
 
@@ -8,11 +9,12 @@ const INDENT = 16;
 
 // A plain function, not a component: a row and its blank placeholder are then the same keyed <div>,
 // so the focused DOM node survives the cache clear that follows every `changed`.
-function treeRow(row: Row, sel: boolean, pos?: number, size?: number) {
+// `re`: the search pattern, marked in keys and previews; `hit`: the row is a listed search match.
+function treeRow(row: Row, sel: boolean, re: RegExp | null, hit: boolean, pos?: number, size?: number) {
   const container = row.type === "object" || row.type === "array";
   return (
     <div
-      key={row.index} role="treeitem" data-index={row.index} tabIndex={sel ? 0 : -1} class="row"
+      key={row.index} role="treeitem" data-index={row.index} tabIndex={sel ? 0 : -1} class={hit ? "row hit" : "row"}
       aria-level={row.depth + 1} aria-selected={sel} aria-expanded={row.childCount > 0 ? row.expanded : undefined}
       aria-posinset={pos} aria-setsize={size}
       style={{ paddingLeft: `${row.depth * INDENT}px`, "--depth": row.depth }}
@@ -26,15 +28,15 @@ function treeRow(row: Row, sel: boolean, pos?: number, size?: number) {
             onClick={(e) => { e.stopPropagation(); select(row.index); toggle(row.index, !row.expanded); }}
             onDblClick={(e) => e.stopPropagation()} />
         : <span class="twisty" aria-hidden="true" />}
-      {row.key !== null && <span class="key">{row.key}</span>}
+      {row.key !== null && <span class="key">{typeof row.key === "string" ? marked(row.key, re) : row.key}</span>}
       {container && <span class="count">{row.type === "array" ? `[${row.childCount}]` : `{${row.childCount}}`}</span>}
-      {row.preview && <span class={`value t-${row.type}`} title={row.preview}>{row.preview}</span>}
+      {row.preview && <span class={`value t-${row.type}`} title={row.preview}>{marked(row.preview, re)}</span>}
     </div>
   );
 }
 
 export function Tree() {
-  const sel = selected.value, cache = rowCache.value, n = total.value;
+  const sel = selected.value, cache = rowCache.value, n = total.value, re = hits.value ? hitPattern.value : null, listed = hitPaths.value;
   const { ref, focusPending, onScroll, start, end, page } = useViewport(n, sel);
 
   useEffect(() => requestWindow(start, end), [start, end, version.value]);
@@ -82,7 +84,7 @@ export function Tree() {
     }
     while (stack.length && stack[stack.length - 1].row.depth >= row.depth) stack.pop();
     const parent = stack[stack.length - 1];
-    items.push(treeRow(row, i === sel, parent && ++parent.seen, parent?.row.childCount));
+    items.push(treeRow(row, i === sel, re, listed.has(JSON.stringify(row.path)), parent && ++parent.seen, parent?.row.childCount));
     stack.push({ row, seen: 0 });
   }
 

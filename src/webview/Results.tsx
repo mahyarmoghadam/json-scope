@@ -3,7 +3,7 @@ import type { HitList } from "../core/types";
 import { countText, matchParts } from "./query";
 import { hitPattern, hits, nodeContext, opKey, rerun, resultSel as sel, revealHit, searching, version } from "./state";
 
-const marked = (text: string, re: RegExp | null) =>
+export const marked = (text: string, re: RegExp | null) =>
   matchParts(text, re).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : p.text));
 import { useViewport } from "./viewport";
 import { keyAction, moveIndex, ROW_H } from "./virtual";
