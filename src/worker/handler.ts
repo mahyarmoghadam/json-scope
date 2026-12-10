@@ -52,8 +52,9 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
       }
       kept = m.keep ? { open: open ?? new Set(), sel } : null;
       const bytes = new Uint8Array(m.bytes);
+      // Let the old content go before parsing: a reload then peaks at what an open does, not twice that.
+      root = undefined; tree = null; table = null; view = null;
       const r = parseDocument(bytes, m.kind);
-      tree = null; table = null; view = null;
       if (!r.ok) { post({ t: "parseError", error: r.error, stats: r.stats }); return; }
       root = r.root;
       lineKeys = m.kind === "jsonl";

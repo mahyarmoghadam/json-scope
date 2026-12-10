@@ -121,7 +121,7 @@ restoreExpanded(paths: Set<string>, limit: number): boolean // keys = JSON.strin
 
 ## Deferred after the final review (documented, not fixed in 0.5)
 
-- **Reload memory:** the worker keeps the old content and tree while it parses the new content, so a reload needs about twice the memory of opening. Measured on generated API-style JSON: 100 MB opens with ~234 MB of heap, reloads with ~436 MB; 480 MB opens within a 1.3 GB heap but runs out of memory reloading in it (needs up to 2.4 GB). Releasing the old tree before parsing (`root`, `tree`, `table`, `view` set to null before `parseDocument`) brings the reload back to the open figure (measured). Revert File in 0.4 had the same peak.
+- ~~**Reload memory**~~ — fixed in 0.5 at the owner's request: the worker lets the old content go before parsing. Measured on generated API-style JSON: 100 MB needed ~436 MB of heap to reload before, ~234 MB after (the same as opening); 480 MB now reloads within the 1.3 GB heap it opens in. Test: `test/worker/reload-memory.test.ts`.
 - File names with glob characters (`[ ] { } * ?`) are not watched.
 - A file first opened invalid, then fixed on disk, does not apply the default view (Table for tabular data).
 - A keep-reload does not reset the Expand-all confirm bar; kept filters or sort on a column that no longer exists stay.
