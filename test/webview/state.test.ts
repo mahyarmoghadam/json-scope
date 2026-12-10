@@ -1,7 +1,10 @@
-import { beforeEach, expect, test } from "vitest";
+import { beforeEach, describe, expect, test } from "vitest";
 import type { FromWebview } from "../../src/shared/protocol";
 import { isSaveKey, isUndoRedoKey } from "../../src/webview/query";
-import { onHost, panelEdit, saveEdit, setHost, type PanelEdit } from "../../src/webview/state";
+import {
+  error, hits, note, onHost, onWorkerMessage, panelEdit, resultSel, runQuery, saveEdit, searching, selected, setHost, stats, table, tableCol,
+  tableFilters, tableSel, tableSort, view, type PanelEdit,
+} from "../../src/webview/state";
 
 const sent: FromWebview[] = [];
 setHost((m) => sent.push(m));
@@ -65,4 +68,56 @@ test("undo, redo and save keys are matched by key code, on any keyboard layout",
   expect(isSaveKey(k(83, "ы"))).toBe(true);
   expect(isSaveKey(k(83, "s", { metaKey: true }))).toBe(true);
   expect(isSaveKey(k(83, "s", {}))).toBe(false);
+});
+
+describe("a reload keeps the place", () => {
+  const setUp = () => {
+    stats.value = { bytes: 10, nodes: 5, parseMs: 1 };
+    runQuery("ada");
+    hits.value = { items: [], total: 0, capped: false };
+    searching.value = false;
+    view.value = "table";
+    table.value = { path: ["users"], columns: ["a", "b"] };
+    tableSort.value = { col: "a", dir: -1 };
+    tableFilters.value = { a: ">1" };
+    tableSel.value = 5;
+    tableCol.value = "b";
+    resultSel.value = 3;
+    selected.value = 7;
+    error.value = null;
+    return open('"typed"');
+  };
+  const file = (keep?: true) => onHost({ t: "file", bytes: new Uint8Array(), kind: "json", defaultView: "auto", ...(keep ? { keep } : {}) });
+  const kept = () => ({ view: view.value, table: table.value, sort: tableSort.value, filters: tableFilters.value, tableSel: tableSel.value, tableCol: tableCol.value, resultSel: resultSel.value, hits: hits.value });
+
+  test("a keep-reload leaves the view alone", () => {
+    const e = setUp(), before = kept();
+    file(true);
+    expect(kept()).toEqual(before);
+    expect(panelEdit.value).toBe(e);
+    expect(error.value).toBeNull();
+    expect(note.value).toBe("The file changed on disk while you were editing. Applying puts your value into the new content.");
+  });
+
+  test("after the keep-reload loads: selection from the worker, table state kept, search runs again", () => {
+    setUp();
+    const before = kept();
+    file(true);
+    onWorkerMessage({ t: "loaded", stats: { bytes: 11, nodes: 6, parseMs: 1 }, total: 9, tabularRoot: true, focus: 4 });
+    expect(selected.value).toBe(4);
+    expect(view.value).toBe("table"); // defaultView is not applied again
+    expect(searching.value).toBe(true); // the query re-runs
+    onWorkerMessage({ t: "tableMeta", path: ["users"], columns: ["a", "b", "c"], count: 12 });
+    expect(table.value).toEqual({ path: ["users"], columns: ["a", "b", "c"] });
+    expect({ ...kept(), table: before.table }).toEqual(before);
+  });
+
+  test("a reload without keep resets (Revert)", () => {
+    setUp();
+    file();
+    expect(view.value).toBe("tree");
+    expect(table.value).toBeNull();
+    expect(hits.value).toBeNull();
+    expect(panelEdit.value).toBeNull();
+  });
 });

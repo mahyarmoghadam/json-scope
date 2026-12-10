@@ -135,6 +135,12 @@ let worker: Worker | null = null;
 let host: (m: FromWebview) => void = () => {};
 let nextReq = 0, windowReq = 0, queryReq = 0, tableReq = 0, valueReq = 0;
 let defaultView: "auto" | "tree" | "table" = "auto";
+/** A keep-reload is on its way to the worker (`reloading`), or its table meta (`keepTable`): see onHost "file". */
+let reloading = false, keepTable = false;
+/** The last query run, to run it again on the new content after a reload. */
+let lastQuery: { mode: QueryMode; q: string } | null = null;
+/** Read by Results: the next results are a re-run of the same query, so keep the selected result. */
+export const rerun = { keepSelection: false };
 const pending = new Map<number, (rows: Row[]) => void>();
 
 export const toWorker = (m: ToWorker) => worker?.postMessage(m);
@@ -158,8 +164,14 @@ export function fail(reason: string): void {
 
 export function onHost(m: ToWebview): void {
   if (m.t === "file") {
-    // Not the first load: Revert File. The view starts over, like a freshly opened file.
-    if (stats.peek()) {
+    const keep = m.keep === true && stats.peek() !== null;
+    if (keep) {
+      // The file changed on disk: everything stays; the worker restores the tree and onWorker re-reads the rest.
+      reloading = true;
+      error.value = null;
+      if (panelEdit.peek()) showNote("The file changed on disk while you were editing. Applying puts your value into the new content.");
+    } else if (stats.peek()) {
+      // Not the first load: Revert File. The view starts over, like a freshly opened file.
       batch(() => {
         panelEdit.value = null; hits.value = null; table.value = null; view.value = "tree"; error.value = null;
         rowCache.value = new Map(); selected.value = 0; version.value++;
@@ -168,7 +180,7 @@ export function onHost(m: ToWebview): void {
     kind.value = m.kind;
     defaultView = m.defaultView;
     const bytes = m.bytes.slice().buffer; // the host's Uint8Array may be a view: give the worker its own buffer
-    worker?.postMessage({ t: "load", bytes, kind: m.kind } satisfies ToWorker, [bytes]);
+    worker?.postMessage({ t: "load", bytes, kind: m.kind, ...(keep ? { keep: { selected: selected.peek() } } : {}) } satisfies ToWorker, [bytes]);
   } else if (m.t === "tooLarge") tooLarge.value = m.bytes;
   else if (m.t === "error") fail(m.message);
   else if (m.t === "copyRow") toWorker({ ...m, t: "copy" });
@@ -192,13 +204,31 @@ export function onHost(m: ToWebview): void {
   }
 }
 
+/** Exported for tests. */
+export { onWorker as onWorkerMessage };
+
 function onWorker(m: FromWorker): void {
   switch (m.t) {
-    case "loaded":
-      batch(() => { stats.value = m.stats; total.value = m.total; tabularRoot.value = m.tabularRoot; });
-      if (defaultView === "table" || (defaultView === "auto" && m.tabularRoot)) toWorker({ t: "table", path: [] });
+    case "loaded": {
+      const again = reloading;
+      reloading = false;
+      batch(() => {
+        stats.value = m.stats; total.value = m.total; tabularRoot.value = m.tabularRoot;
+        if (again) {
+          rowCache.value = new Map();
+          version.value++; // the value panel and the table read their data again
+          selected.value = m.focus ?? Math.min(selected.peek(), Math.max(0, m.total - 1));
+        }
+      });
+      const t = table.peek();
+      if (again) {
+        if (t) { keepTable = true; toWorker({ t: "table", path: t.path }); }
+        rerunQuery();
+      } else if (defaultView === "table" || (defaultView === "auto" && m.tabularRoot)) toWorker({ t: "table", path: [] });
       return toHost({ t: "stats", stats: m.stats });
+    }
     case "parseError":
+      reloading = keepTable = false;
       batch(() => { stats.value = m.stats; error.value = m.error; });
       return toHost({ t: "stats", stats: m.stats });
     case "rows":
@@ -236,6 +266,11 @@ function onWorker(m: FromWorker): void {
         // The worker replaced (or dropped) its table, so ours is stale. View first: Table reads table.value!.
         return batch(() => { view.value = "tree"; table.value = null; });
       }
+      if (keepTable) {
+        // A reload: same table with its sort, filters and selection; only the columns and rows are read again.
+        keepTable = false;
+        return batch(() => { table.value = { path: m.path, columns: m.columns }; tableCount.value = m.count; tableCache.value = new Map(); });
+      }
       return batch(() => {
         table.value = { path: m.path, columns: m.columns };
         tableCount.value = m.count;
@@ -265,13 +300,25 @@ export function showNote(text: string): void {
 /** Run a search/regex/JSONPath query in the current mode; an empty query clears the results. */
 export function runQuery(q: string): void {
   if (!q) return clearQuery();
+  lastQuery = { mode: queryMode.peek(), q };
+  rerun.keepSelection = false; // a new query starts at the top
   queryReq = ++nextReq;
   batch(() => { view.value = "results"; searching.value = true; hitPattern.value = matchPattern(queryMode.peek(), q); });
   toWorker({ t: "query", req: queryReq, mode: queryMode.peek(), q });
 }
 
 /** Drop the results (and any answer still on its way); the results view falls back to the tree. */
+/** After a reload: the last query again, on the new content, without switching views. Nothing when no results are shown. */
+export function rerunQuery(): void {
+  if (!lastQuery || !hits.peek()) return;
+  queryReq = ++nextReq;
+  rerun.keepSelection = true;
+  searching.value = true;
+  toWorker({ t: "query", req: queryReq, mode: lastQuery.mode, q: lastQuery.q });
+}
+
 export function clearQuery(): void {
+  lastQuery = null;
   queryReq = ++nextReq;
   batch(() => {
     hits.value = null;

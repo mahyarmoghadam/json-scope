@@ -1,7 +1,7 @@
 import { useEffect } from "preact/hooks";
 import type { HitList } from "../core/types";
 import { countText, matchParts } from "./query";
-import { hitPattern, hits, resultSel as sel, reveal, searching } from "./state";
+import { hitPattern, hits, rerun, resultSel as sel, reveal, searching } from "./state";
 
 const marked = (text: string, re: RegExp | null) =>
   matchParts(text, re).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : p.text));
@@ -19,6 +19,12 @@ export function Results() {
   useEffect(() => {
     if (list === shown) return;
     shown = list;
+    // The same query re-run after the file reloaded: keep the selected result and the scroll position.
+    if (rerun.keepSelection) {
+      rerun.keepSelection = false;
+      sel.value = Math.min(sel.peek(), Math.max(0, items.length - 1));
+      return;
+    }
     sel.value = 0;
     ref.current!.scrollTop = 0;
   }, [list]);
