@@ -92,7 +92,7 @@ function leadOf(text: string, m: Member): string {
 }
 
 /** The file has a line break before its last non-blank character. */
-function multiLine(text: string): boolean {
+export function multiLine(text: string): boolean {
   let end = text.length;
   while (end > 0 && isWs(text.charCodeAt(end - 1))) end--;
   const nl = text.indexOf("\n");
@@ -100,6 +100,6 @@ function multiLine(text: string): boolean {
 }
 
 /** The indent of the first indented line (one level, in a formatted file); two spaces if there is none. */
-function indentUnit(text: string): string {
+export function indentUnit(text: string): string {
   return /\n([ \t]+)\S/.exec(text)?.[1] ?? "  ";
 }

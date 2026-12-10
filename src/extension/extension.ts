@@ -47,6 +47,8 @@ const OP_COMMANDS: [string, OpName][] = [
   ["jsonScope.deleteRow", "deleteRow"], ["jsonScope.addRow", "addRow"],
 ];
 
+const REFORMAT_COMMANDS = { format: "jsonScope.format", minify: "jsonScope.minify", sort: "jsonScope.sortKeys" } as const;
+
 const COPY_COMMANDS = { path: "jsonScope.copyPath", jspath: "jsonScope.copyJsPath", key: "jsonScope.copyKey", value: "jsonScope.copyValue" } as const;
 
 export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvider {
@@ -79,6 +81,16 @@ export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvi
     ...OP_COMMANDS.map(([command, op]) => vscode.commands.registerCommand(command, (ctx?: unknown) => {
       if (ctx && typeof ctx === "object") provider.post({ t: "opRequest", op, ctx: ctx as OpContext });
     })),
+    ...(["format", "minify", "sort"] as const).map((how) =>
+      vscode.commands.registerCommand(REFORMAT_COMMANDS[how], async () => {
+        const doc = provider.active && provider.panels.get(provider.active);
+        if (!doc) return;
+        try {
+          await provider.reformat(doc, how);
+        } catch (err) {
+          void vscode.window.showErrorMessage(`JSON Scope: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      })),
     vscode.commands.registerCommand("jsonScope.search", toWebview("search")),
     vscode.commands.registerCommand("jsonScope.jsonPath", toWebview("jsonpath")),
     vscode.commands.registerCommand("jsonScope.showTree", toWebview("tree")),

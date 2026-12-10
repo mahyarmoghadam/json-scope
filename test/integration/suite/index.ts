@@ -658,6 +658,81 @@ const tests: [string, () => Promise<void>][] = [
       assert.ok(palette.some((m) => m.command === c && m.when === "false"), `${c} is hidden from the palette`);
     }
   }],
+  ["reformat: format and minify in place, one undo step each, the view is not reloaded", async () => {
+    const original = '{"b":[1,{"c":"\\u00e9"}],"a":1.50}\n', uri = tempFile("f1.json", original);
+    const { p, doc } = await openDoc(uri);
+    const posted = spy(p), keep = p.reformatPrompt.where;
+    p.reformatPrompt.where = async () => false;
+    await vscode.commands.executeCommand("jsonScope.format");
+    await waitFor(() => isDirty(uri), "dirty");
+    const formatted = '{\n    "b": [\n        1,\n        {\n            "c": "\\u00e9"\n        }\n    ],\n    "a": 1.50\n}\n';
+    assert.strictEqual(doc.text, formatted, "the editor's indent; numbers and escapes as written");
+    await vscode.commands.executeCommand("jsonScope.minify");
+    await waitFor(() => doc.text === original, "minify");
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => doc.text === formatted, "undo minify");
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => doc.text === original, "undo format");
+    await vscode.commands.executeCommand("redo");
+    await waitFor(() => doc.text === formatted, "redo format");
+    assert.ok(!posted.some((m) => m.t === "file" || m.t === "edited"), "the data did not change: nothing sent to the view");
+    p.reformatPrompt.where = keep;
+    delete p.post;
+    await discard(uri);
+  }],
+  ["reformat: sort keys reloads the view in place; undo reloads it again", async () => {
+    const original = '{\n  "b": {"z": 1, "y": 2},\n  "a": [{"d": 1, "c": 2}]\n}', uri = tempFile("f2.json", original);
+    const { p, doc } = await openDoc(uri);
+    const posted = spy(p), keep = p.reformatPrompt.where;
+    p.reformatPrompt.where = async () => false;
+    await vscode.commands.executeCommand("jsonScope.sortKeys");
+    await waitFor(() => isDirty(uri), "dirty");
+    assert.strictEqual(doc.text, '{\n  "a": [\n    {\n      "c": 2,\n      "d": 1\n    }\n  ],\n  "b": {\n    "y": 2,\n    "z": 1\n  }\n}');
+    await waitFor(() => posted.some((m) => m.t === "file" && m.keep), "the view reloads, keeping its place");
+    posted.length = 0;
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => doc.text === original, "undo");
+    await waitFor(() => posted.some((m) => m.t === "file" && m.keep), "the view reloads after undo");
+    p.reformatPrompt.where = keep;
+    delete p.post;
+    await discard(uri);
+  }],
+  ["reformat: to a new tab leaves the file alone; JSONL format goes to a new tab without asking; invalid JSON is refused", async () => {
+    const uri = tempFile("f3.json", '{"b":1,"a":2}');
+    const { p, doc } = await openDoc(uri);
+    const keep = p.reformatPrompt.where, asked: string[] = [];
+    p.reformatPrompt.where = async (title: string) => { asked.push(title); return true; };
+    await p.reformat(doc, "sort");
+    await waitFor(() => vscode.window.activeTextEditor?.document.isUntitled === true, "the new tab");
+    assert.strictEqual(vscode.window.activeTextEditor!.document.getText(), '{"a":2,"b":1}');
+    assert.ok(!isDirty(uri), "the file is unchanged");
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    const lines = tempFile("f4.jsonl", '{"a":1}\n[2]\n');
+    const opened = await openDoc(lines);
+    await p.reformat(opened.doc, "format");
+    await waitFor(() => vscode.window.activeTextEditor?.document.isUntitled === true, "the JSONL new tab");
+    assert.strictEqual(vscode.window.activeTextEditor!.document.getText(), '[\n    {\n        "a": 1\n    },\n    [\n        2\n    ]\n]\n');
+    assert.deepStrictEqual(asked, ["Sort Keys"], "JSONL format did not ask where");
+    await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
+    const bad = tempFile("f5.json", '{"a": 1,}');
+    const b = await openDoc(bad);
+    p.reformatPrompt.where = async () => false;
+    await assert.rejects(p.reformat(b.doc, "minify"), /line 1, column 9/);
+    assert.ok(!isDirty(bad));
+    p.reformatPrompt.where = keep;
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  }],
+  ["reformat: commands are registered and shown only in JSON Scope editors", async () => {
+    const all = await vscode.commands.getCommands(true);
+    const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;
+    const palette = pkg.contributes.menus.commandPalette as { command: string; when?: string }[];
+    const title = pkg.contributes.menus["editor/title"] as { command: string; when?: string }[];
+    for (const c of ["format", "minify", "sortKeys"].map((n) => `jsonScope.${n}`)) {
+      assert.ok(all.includes(c), `${c} is registered`);
+      assert.ok(palette.some((m) => m.command === c && m.when?.includes("activeCustomEditorId")), `${c} in the palette for JSON Scope`);
+      assert.ok(title.some((m) => m.command === c), `${c} in the editor's ... menu`);
+    }
+  }],
 ];
 
 /** Records what the provider posts to webviews (undo with `delete p.post`). */

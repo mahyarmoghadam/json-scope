@@ -1,9 +1,11 @@
+import { Worker } from "node:worker_threads";
 import * as vscode from "vscode";
 import { structuralChange } from "../core/change";
 import { applyRecord, makeEdit, recordOf, type EditRecord } from "../core/document";
 import { jsonError } from "../core/edit";
+import type { How } from "../core/format";
 import { formatJsonPath } from "../core/path";
-import type { Seg, Stats } from "../core/types";
+import type { JsonKind, Seg, Stats } from "../core/types";
 import type { FromWebview, OpName, OpTarget, ToWebview } from "../shared/protocol";
 import { backupId, JsonScopeDocument, kindOf } from "./document";
 import { getHtml } from "./html";
@@ -34,6 +36,14 @@ export const opPrompt = {
     prompt: "Value (JSON)", value: prefill, valueSelection: [0, prefill.length],
     validateInput: (v) => { const e = jsonError(v); return e ? `Not valid JSON: ${e}` : null; },
   }),
+};
+
+/** Where Format, Minify or Sort Keys puts its result: true a new tab, false this file, undefined cancelled (replaceable in tests). */
+export const reformatPrompt = {
+  where: async (title: string): Promise<boolean | undefined> => {
+    const pick = await vscode.window.showQuickPick(["Change this file", "Open in a new tab"], { title: `JSON Scope: ${title}` });
+    return pick === undefined ? undefined : pick === "Open in a new tab";
+  },
 };
 
 const OPS: readonly OpName[] = ["delete", "renameKey", "addProperty", "addItem", "addTop", "deleteRow", "addRow"];
@@ -83,6 +93,7 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
   readonly unsavedPrompt = unsavedPrompt;
   readonly changedPrompt = changedPrompt;
   readonly opPrompt = opPrompt;
+  readonly reformatPrompt = reformatPrompt;
   /** Undo record ids: the worker keeps a removed value under its record's id, so undo puts back the same value. */
   private nextId = 1;
   private readonly checkTimers = new WeakMap<JsonScopeDocument, ReturnType<typeof setTimeout>>();
@@ -183,6 +194,55 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     });
   }
 
+  /**
+   * Format, Minify or Sort Keys the whole document: in this file (one undo step; Sort Keys reloads the view in place)
+   * or into a new untitled tab. JSONL Format (one JSON array) only goes to a new tab. Throws on invalid JSON.
+   */
+  async reformat(doc: JsonScopeDocument, how: How): Promise<void> {
+    const title = { format: "Format", minify: "Minify", sort: "Sort Keys" }[how];
+    const toTab = doc.kind === "jsonl" && how === "format" ? true : await reformatPrompt.where(title);
+    if (toTab === undefined) return;
+    if (toTab) {
+      const text = await this.enqueue(doc, async () => { await doc.ensureText(); return doc.text!; });
+      const out = await this.reformatted(text, doc.kind, how, title);
+      if (out === null) return;
+      const tab = await vscode.workspace.openTextDocument({ content: out, language: doc.kind === "json" || how === "format" ? "json" : "plaintext" });
+      await vscode.window.showTextDocument(tab, { preview: false });
+      return;
+    }
+    // In the queue for its whole run: the text cannot change under it, and later edits wait for it.
+    return this.enqueue(doc, async () => {
+      await doc.ensureText();
+      const text = doc.text!, out = await this.reformatted(text, doc.kind, how, title);
+      if (out === null) return;
+      if (out === text) { void vscode.window.showInformationMessage(`JSON Scope: ${title}: nothing to change.`); return; }
+      // The undo record keeps the text before: one more copy of the file in memory while it is on the undo stack.
+      this.record(doc, { path: [], offset: 0, oldText: text, newText: out, gen: doc.generation, label: title, whole: how === "sort" ? "reload" : "same" });
+      if (how === "sort") await this.reload(doc);
+    });
+  }
+
+  /** reformatText in a thread, under a cancellable progress notification; null if cancelled. */
+  private reformatted(text: string, kind: JsonKind, how: How, title: string): Thenable<string | null> {
+    const editor = vscode.workspace.getConfiguration("editor", { languageId: "json" });
+    const indent = editor.get<boolean>("insertSpaces", true) ? " ".repeat(editor.get<number>("tabSize", 4)) : "\t";
+    return vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: `JSON Scope: ${title}…`, cancellable: true }, (_, token) =>
+      new Promise<string | null>((resolve, reject) => {
+        const thread = new Worker(vscode.Uri.joinPath(this.extensionUri, "dist", "reformat.js").fsPath);
+        const end = () => void thread.terminate();
+        token.onCancellationRequested(() => { end(); resolve(null); });
+        thread.once("message", (m: { text?: string; error?: string }) => { end(); if (m.error === undefined) resolve(m.text!); else reject(new Error(m.error)); });
+        thread.once("error", (err) => { end(); reject(err); });
+        thread.postMessage([text, kind, how, indent]);
+      }));
+  }
+
+  /** The view shows the document's text again, keeping its place. */
+  private async reload(doc: JsonScopeDocument): Promise<void> {
+    const panel = this.panelOf(doc);
+    if (panel) await this.load(panel, doc, true);
+  }
+
   /** Runs `change` after the document's earlier changes; each one reads `doc.text` only once it runs. */
   private enqueue<T>(doc: JsonScopeDocument, change: () => Promise<T>): Promise<T> {
     const done = (this.queue.get(doc) ?? Promise.resolve()).then(change);
@@ -200,6 +260,10 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
       return;
     }
     doc.text = applyRecord(text, r, dir);
+    if (r.whole) {
+      if (r.whole === "reload") await this.reload(doc);
+      return;
+    }
     const op = dir === "undo" ? r.inverse : r.op;
     this.postTo(doc, op ? { t: "edited", path: r.path, json: "", undo: true, op } : { t: "edited", path: r.path, json: to, undo: true, line: r.line });
   }

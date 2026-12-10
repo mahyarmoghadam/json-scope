@@ -8,10 +8,12 @@ import type { JsonKind, Seg } from "./types";
  * `line`: for a whole JSONL line, its 1-based line number in the file (the worker needs it to show an invalid line).
  * `gen`: the document's generation it was made in (undo/redo is refused once the text was re-read from disk).
  * A structural change has `op` (sent to the worker on redo), `inverse` (on undo) and its undo `label`.
+ * `whole`: Format, Minify or Sort Keys of the whole text (`oldText` is the text before): the view stays as it is
+ * ("same": the data did not change) or reloads in place ("reload": the key order changed).
  */
 export interface EditRecord {
   path: Seg[]; offset: number; oldText: string; newText: string; line?: number; gen: number;
-  op?: TreeOp; inverse?: TreeOp; label?: string;
+  op?: TreeOp; inverse?: TreeOp; label?: string; whole?: "same" | "reload";
 }
 
 /**

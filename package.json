@@ -130,6 +130,21 @@
         "category": "JSON Scope"
       },
       {
+        "command": "jsonScope.format",
+        "title": "Format",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.minify",
+        "title": "Minify",
+        "category": "JSON Scope"
+      },
+      {
+        "command": "jsonScope.sortKeys",
+        "title": "Sort Keys",
+        "category": "JSON Scope"
+      },
+      {
         "command": "jsonScope.copyPath",
         "title": "Copy JSONPath",
         "category": "JSON Scope"
@@ -301,6 +316,18 @@
         {
           "command": "jsonScope.addRow",
           "when": "false"
+        },
+        {
+          "command": "jsonScope.format",
+          "when": "activeCustomEditorId =~ /^jsonScope\\./"
+        },
+        {
+          "command": "jsonScope.minify",
+          "when": "activeCustomEditorId =~ /^jsonScope\\./"
+        },
+        {
+          "command": "jsonScope.sortKeys",
+          "when": "activeCustomEditorId =~ /^jsonScope\\./"
         }
       ],
       "editor/title": [
@@ -313,6 +340,21 @@
           "command": "jsonScope.openAsText",
           "when": "activeCustomEditorId =~ /^jsonScope\\./",
           "group": "navigation"
+        },
+        {
+          "command": "jsonScope.format",
+          "when": "activeCustomEditorId =~ /^jsonScope\\./",
+          "group": "1_reformat@1"
+        },
+        {
+          "command": "jsonScope.minify",
+          "when": "activeCustomEditorId =~ /^jsonScope\\./",
+          "group": "1_reformat@2"
+        },
+        {
+          "command": "jsonScope.sortKeys",
+          "when": "activeCustomEditorId =~ /^jsonScope\\./",
+          "group": "1_reformat@3"
         }
       ],
       "explorer/context": [
