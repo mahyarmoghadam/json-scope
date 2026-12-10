@@ -339,6 +339,50 @@ describe("F3 / Shift+F3", () => {
     expect(revealed()).toEqual(["a"]);
   });
 
+  const arr = (n: number) => Array.from({ length: n }, (_, i) => ({ path: ["arr", i] as Seg[], pathText: `$.arr[${i}]`, key: i, snippet: "1", type: "number" as const }));
+  const searchArr = (n: number) => {
+    runQuery("q");
+    const req = (toW.filter((m) => m.t === "query").pop() as { req: number }).req;
+    onWorkerMessage({ t: "results", req, hits: { items: arr(n), total: n, capped: false } });
+    toW.length = 0;
+    return req;
+  };
+  const removed = (i: number) => onHost({ t: "edited", path: [], json: "", op: { k: "remove", path: ["arr", i], id: 1 } });
+  const paths = () => toW.filter((m) => m.t === "reveal").map((m) => JSON.stringify((m as { path: Seg[] }).path));
+
+  test("F3, delete that match, F3: the next one, none skipped", () => {
+    const req = searchArr(3);
+    nextHit(1); // arr[0]
+    removed(0);
+    onWorkerMessage({ t: "results", req, hits: { items: arr(2), total: 2, capped: false } }); // the old [1], [2]
+    toW.length = 0;
+    nextHit(1);
+    expect(paths()).toEqual(['["arr",0]']); // the old [1]
+  });
+
+  test("a match deleted before the current one: F3 goes on from the current one", () => {
+    const req = searchArr(4);
+    revealHit(2); // arr[2]
+    removed(0);
+    onWorkerMessage({ t: "results", req, hits: { items: arr(3), total: 3, capped: false } }); // the old [1], [2], [3]
+    toW.length = 0;
+    nextHit(1);
+    expect(paths()).toEqual(['["arr",2]']); // the old [3]
+  });
+
+  test("JSONPath matches out of date after a change: no marks, F3 runs the query again first", () => {
+    queryMode.value = "jsonpath";
+    searchArr(2);
+    view.value = "tree";
+    removed(0);
+    expect(hitPaths.value.size).toBe(0);
+    toW.length = 0;
+    nextHit(1);
+    expect(toW.filter((m) => m.t === "query")).toHaveLength(1);
+    expect(paths()).toEqual([]);
+    queryMode.value = "search";
+  });
+
   test("the host's Next Match and Previous Match commands", () => {
     search(["a", "b"]);
     onHost({ t: "command", name: "nextMatch" });

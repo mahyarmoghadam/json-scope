@@ -387,16 +387,6 @@
         "key": "ctrl+f",
         "mac": "cmd+f",
         "when": "activeCustomEditorId =~ /^jsonScope\\./"
-      },
-      {
-        "command": "jsonScope.nextMatch",
-        "key": "f3",
-        "when": "activeCustomEditorId =~ /^jsonScope\\./"
-      },
-      {
-        "command": "jsonScope.previousMatch",
-        "key": "shift+f3",
-        "when": "activeCustomEditorId =~ /^jsonScope\\./"
       }
     ],
     "configuration": {

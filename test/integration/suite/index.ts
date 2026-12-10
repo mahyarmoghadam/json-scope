@@ -773,15 +773,14 @@ const tests: [string, () => Promise<void>][] = [
     p.reformatPrompt.where = where;
     await discard(uri);
   }],
-  ["search: F3 and Shift+F3 are Next and Previous Match in JSON Scope editors", async () => {
+  ["search: Next and Previous Match are commands; F3 is the view's own key, not a VS Code keybinding", async () => {
     const all = await vscode.commands.getCommands(true);
     const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;
-    const keys = pkg.contributes.keybindings as { command: string; key: string; when: string }[];
-    for (const [command, key] of [["jsonScope.nextMatch", "f3"], ["jsonScope.previousMatch", "shift+f3"]]) {
+    const keys = pkg.contributes.keybindings as { command: string; key: string }[];
+    for (const command of ["jsonScope.nextMatch", "jsonScope.previousMatch"]) {
       assert.ok(all.includes(command), `${command} registered`);
-      const k = keys.find((b) => b.command === command);
-      assert.strictEqual(k?.key, key, `${command} on ${key}`);
-      assert.strictEqual(k?.when, "activeCustomEditorId =~ /^jsonScope\\./", "only in JSON Scope editors");
+      // VS Code also hands keys pressed in the view to its keybindings: a binding would step twice, and take F3 elsewhere.
+      assert.ok(!keys.some((b) => b.command === command), `${command} has no keybinding`);
     }
   }],
   ["jsonc: .jsonc and .json5 have the open entries", async () => {

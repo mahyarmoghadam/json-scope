@@ -39,10 +39,12 @@ export const searching = signal(false);
 export const resultSel = signal(0);
 /** What the last search or regex query matched with, to highlight it in the results and the tree. */
 export const hitPattern = signal<RegExp | null>(null);
-/** The listed hits' paths (JSON.stringify), to mark matching tree rows. */
-export const hitPaths = computed(() => new Set((hits.value?.items ?? []).map((h) => JSON.stringify(h.path))));
-/** The listed hit F3 / Shift+F3 last went to; -1 after a new search. */
-let hitCursor = -1;
+/** The JSONPath results are out of date (the data changed): they run again when shown, or on F3. */
+const hitsStale = signal(false);
+/** The listed hits' paths (JSON.stringify), to mark matching tree rows; none while out of date. */
+export const hitPaths = computed(() => new Set(hitsStale.value ? [] : (hits.value?.items ?? []).map((h) => JSON.stringify(h.path))));
+/** The listed hit F3 / Shift+F3 last went to (-1 after a new search), and its path, which follows its node through changes. */
+let hitCursor = -1, hitAt: Seg[] | null = null;
 
 export interface TableRow { cells: string[]; types: (ValueType | "")[]; source: number }
 /** The table on screen: the array's path and its columns. */
@@ -276,7 +278,12 @@ function onWorker(m: FromWorker): void {
       return;
     case "results":
       if (m.req !== queryReq) return;
-      hitCursor = Math.min(hitCursor, m.hits.items.length - 1); // fewer hits after a change
+      {
+        // The current match where it is now; gone (deleted, no longer a match): the next F3 goes to what came after it.
+        const items = m.hits.items, at = hitAt && JSON.stringify(hitAt), k = at ? items.findIndex((h) => JSON.stringify(h.path) === at) : -1;
+        hitCursor = k >= 0 ? k : Math.max(-1, Math.min(hitCursor - 1, items.length - 1));
+        hitAt = items[hitCursor]?.path ?? null;
+      }
       batch(() => { hits.value = m.hits; queryError.value = null; searching.value = false; });
       return;
     case "queryError":
@@ -316,8 +323,6 @@ function onWorker(m: FromWorker): void {
 
 /** An operation was sent to the host and has not come back (applied by the worker, cancelled or refused). */
 let opBusy = false;
-/** The JSONPath results are out of date: they re-run when the results are shown again. */
-let stale = false;
 
 /** Ask the host for a structural operation; ignored while one is under way, or if `v` (when the menu was drawn) is old. */
 export function requestOp(op: OpName, target: OpTarget, v?: number): void {
@@ -376,6 +381,7 @@ function applied(op: TreeOp): void {
     // A table cell editor sits on a view row that may have moved: it closes, as when sorting.
     else if (p !== e.path && p.some((s, i) => s !== e.path[i])) panelEdit.value = e.cell?.in === "table" ? null : { ...e, path: p };
   }
+  if (hitAt) hitAt = shiftPath(hitAt, op);
   resultsChanged();
 }
 
@@ -383,10 +389,10 @@ function applied(op: TreeOp): void {
 function resultsChanged(): void {
   if (!lastQuery || !hits.peek()) return;
   if (lastQuery.mode !== "jsonpath") { rerun.keepSelection = true; return; }
-  if (view.peek() === "results") rerunQuery(); else stale = true;
+  if (view.peek() === "results") rerunQuery(); else hitsStale.value = true;
 }
 
-effect(() => { if (view.value === "results" && stale) { stale = false; untracked(rerunQuery); } });
+effect(() => { if (view.value === "results" && hitsStale.peek()) { hitsStale.value = false; untracked(rerunQuery); } });
 
 let noteTimer: ReturnType<typeof setTimeout> | undefined;
 export function showNote(text: string): void {
@@ -401,6 +407,7 @@ export function runQuery(q: string): void {
   lastQuery = { mode: queryMode.peek(), q };
   rerun.keepSelection = false; // a new query starts at the top
   hitCursor = -1;
+  hitAt = null;
   queryReq = ++nextReq;
   batch(() => { view.value = "results"; searching.value = true; hitPattern.value = matchPattern(queryMode.peek(), q); });
   toWorker({ t: "query", req: queryReq, mode: queryMode.peek(), q });
@@ -419,7 +426,8 @@ export function rerunQuery(): void {
 export function clearQuery(): void {
   lastQuery = null;
   hitCursor = -1;
-  stale = false;
+  hitAt = null;
+  hitsStale.value = false;
   toWorker({ t: "forgetQuery" });
   queryReq = ++nextReq;
   batch(() => {
@@ -448,6 +456,7 @@ export function revealHit(i: number): void {
   const h = hits.peek()?.items[i];
   if (!h) return;
   hitCursor = i;
+  hitAt = h.path;
   resultSel.value = i;
   reveal(h.path);
 }
@@ -456,6 +465,11 @@ export function revealHit(i: number): void {
 export function nextHit(dir: 1 | -1): void {
   const list = hits.peek(), n = list?.items.length ?? 0;
   if (!list || !n) return showNote("No search results. Search first (Ctrl+F).");
+  if (hitsStale.peek()) {
+    hitsStale.value = false;
+    rerunQuery();
+    return showNote("Updating the matches after the change. Press F3 again.");
+  }
   const i = hitCursor < 0 ? (dir > 0 ? 0 : n - 1) : (hitCursor + dir + n) % n;
   revealHit(i);
   showNote(list.capped ? `Match ${i + 1} of the first ${n} (${list.total} found)` : `Match ${i + 1} of ${n}`);
