@@ -172,3 +172,30 @@ test("messages before load are ignored; duplicate key warns once after loaded", 
   expect(setup('{"a":1,"a":2,"b":{"c":1,"c":2}}').out.map((m) => m.t)).toEqual(["loaded", "warn"]);
   expect(setup('{"a":1,"a":2}').out[1]).toEqual({ t: "warn", message: 'Duplicate key "a" at $ (last value shown)' });
 });
+
+const reloaded = (users: object[]) => enc(JSON.stringify({ team: { users }, s: "x" }));
+
+test("keep-load restores expanded nodes and selection", () => {
+  const { send } = setup();
+  send({ t: "toggle", index: 0, expand: true }); // team
+  send({ t: "toggle", index: 1, expand: true }); // team.users → team, users, users[0], users[1], s
+  const out = send({ t: "load", bytes: reloaded([{ name: "A", n: 1 }, { name: "Bea", n: 2 }]), kind: "json", keep: { selected: 3 } });
+  expect(out[0]).toMatchObject({ t: "loaded", total: 5, focus: 3 });
+  expect((send({ t: "copy", index: 3, what: "path" })[0] as any).text).toBe("$.team.users[1]");
+});
+
+test("selection falls back to the nearest ancestor", () => {
+  const { send } = setup();
+  send({ t: "toggle", index: 0, expand: true });
+  send({ t: "toggle", index: 1, expand: true });
+  const out = send({ t: "load", bytes: reloaded([{ name: "A", n: 1 }]), kind: "json", keep: { selected: 3 } });
+  expect(out[0]).toMatchObject({ t: "loaded", total: 4, focus: 1 }); // team.users
+});
+
+test("a load without keep starts fresh", () => {
+  const { send } = setup();
+  send({ t: "toggle", index: 0, expand: true });
+  const out = send({ t: "load", bytes: reloaded([{ name: "A" }]), kind: "json" });
+  expect(out[0]).toMatchObject({ t: "loaded", total: 2 });
+  expect(out[0]).not.toHaveProperty("focus");
+});

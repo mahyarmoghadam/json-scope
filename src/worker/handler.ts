@@ -40,6 +40,9 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
   return (m) => {
     // Load failures propagate (the webview shows its fatal view); later requests only warn.
     if (m.t === "load") {
+      // A reload keeps the place: what was expanded, and the selected node, by path (read before the old tree goes).
+      const old = m.keep && tree, sel = old && m.keep!.selected < old.length ? old.pathOf(m.keep!.selected) : null;
+      const open = old ? new Set(old.expandedPaths().map((p) => JSON.stringify(p))) : null;
       const bytes = new Uint8Array(m.bytes);
       const r = parseDocument(bytes, m.kind);
       tree = null; table = null; view = null;
@@ -47,7 +50,11 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
       root = r.root;
       lineKeys = m.kind === "jsonl";
       tree = new TreeModel(root, { lineKeys });
-      post({ t: "loaded", stats: r.stats, total: tree.length, tabularRoot: isTabular(root) });
+      const capped = open !== null && tree.restoreExpanded(open, MAX_ROWS);
+      let focus = -1;
+      for (let n = sel?.length ?? 0; n > 0 && focus < 0; n--) focus = tree.reveal(sel!.slice(0, n), false);
+      post({ t: "loaded", stats: r.stats, total: tree.length, tabularRoot: isTabular(root), ...(focus >= 0 ? { focus } : {}) });
+      if (capped) post({ t: "warn", message: `Expanded the first ${MAX_ROWS.toLocaleString("en-US")} rows only.` });
       if (m.kind === "json" && bytes.length <= DUP_SCAN_MAX_BYTES) {
         const message = findDuplicate(new TextDecoder("utf-8").decode(bytes));
         if (message) post({ t: "warn", message });
