@@ -12,6 +12,7 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 - **Table view.** The default for JSONL, and available for any array of objects. Columns are the union of all keys. Click a header to sort, drag its edge to resize, and filter per column (`text`, `=x`, `!=x`, `>n`, `>=n`, `<n`, `<=n`). Invalid JSONL lines are flagged, never dropped.
 - **Value panel.** Shows the full value of the selected row, cell or result below the view: arrays as a table (or JSON), objects as coloured JSON, text wrapped with real line breaks. JSON stored inside a string is shown formatted. **Open** puts the whole value in an editor tab.
 - **Editing.** Change a value from the value panel (**Edit**), or double-click a table cell (or press `F2`). Applying an edit marks the tab as unsaved (●), like any editor; `Ctrl+S` saves. Saving writes only the changed values; the rest of the file keeps its formatting, line endings and BOM. `Ctrl+Z` / `Ctrl+Y` undo and redo edits, also past a save. **Revert File** drops unsaved edits, and unsaved edits survive a restart of VS Code. Invalid JSON is refused, and an invalid JSONL line can be fixed in place. **Open as Text** asks to save unsaved edits first, and saving asks before overwriting a file that changed on disk.
+- **Auto-reload.** When the file changes on disk (an API response regenerated, say), the view reloads and keeps your place: expanded nodes, the selected node, the table with its sort and filters, and your search. With unsaved edits it asks first: **Reload** drops them, **Keep Mine** keeps them; saving still asks before overwriting.
 - **Search.** Matches keys and values, case-insensitive, with an optional regex mode. Each result shows its path, with the match highlighted. Click a result or move with `↑` `↓` to see its value in the value panel; the tree icon, double-click or `Enter` reveals it in the tree.
 - **JSONPath.** Recursive descent, slices, negative indexes, filters and regex. Filters run without JavaScript `eval`.
 - **Navigation and copy.** A clickable breadcrumb shows the selected path. You can copy the path (`$.orders[3].customer.name`), the JS path (`data.orders[3].customer.name`), the value or the key, from the bottom bar or by right-clicking a tree row, a search result or a table cell.
@@ -79,7 +80,6 @@ Reference machine: a laptop with 16 GB RAM. The whole file is held in memory and
 ## Limitations
 
 - Search results are not refreshed after an edit. Search again.
-- The view does not refresh when the file changes on disk. Close and reopen it.
 - `.jsonl`, `.ndjson` and `.jsonlines` files open in JSON Scope by default. To use the text editor, run **Reopen Editor With…**, or set `workbench.editorAssociations`.
 - A file whose top level has more than about 1.5 million items or lines cannot be scrolled to the end. Expand all stops after 1,000,000 rows.
 
@@ -91,7 +91,6 @@ No network requests. No telemetry. Your files never leave your machine.
 
 **Editing**
 - Delete keys and items, rename keys, add properties and items.
-- Reload from disk, with a file watcher.
 - Format, Minify and Sort Keys.
 
 **v0.3: tools**
