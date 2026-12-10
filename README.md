@@ -22,7 +22,8 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 - **Search.** Matches keys and values, case-insensitive, with an optional regex mode. Each result shows its path, with the match highlighted. Click a result or move with `↑` `↓` to see its value in the value panel; the tree icon, double-click or `Enter` reveals it in the tree.
 - **JSONPath.** Recursive descent, slices, negative indexes, filters and regex. Filters run without JavaScript `eval`.
 - **Navigation and copy.** A clickable breadcrumb shows the selected path. You can copy the path (`$.orders[3].customer.name`), the JS path (`data.orders[3].customer.name`), the value or the key, from the bottom bar or by right-clicking a tree row, a search result or a table cell.
-- **Error view.** Invalid JSON is explained in plain English (trailing comma, single quotes, missing comma, comments and so on). It shows the line and column, the surrounding lines with a caret, and a **Go to error** button that opens the text editor at that spot.
+- **Comments and trailing commas (JSONC).** Files such as `tsconfig.json` or VS Code's `settings.json`, with `//` and `/* */` comments and trailing commas, open, search and edit like any JSON file. Comments stay in the file: an edit changes only its spot, and deleting a member takes only its own comments (the lines directly above it and the rest of its line). Comments are not shown in the tree. Format, Minify and Sort Keys are refused on these files, since they would remove the comments.
+- **Error view.** Invalid JSON is explained in plain English (single quotes, keys without quotes, missing comma, a comment not closed and so on). It shows the line and column, the surrounding lines with a caret, and a **Go to error** button that opens the text editor at that spot.
 - **Large-file prompt.** When a big `.json` file opens as text, JSON Scope offers to open it in the viewer instead.
 - **Status bar.** Shows the node count and file size, for example `412,903 nodes · 24.6 MB`.
 - **Native look.** Uses VS Code theme colours and codicons, supports light, dark and high-contrast themes, and works fully from the keyboard.
@@ -30,7 +31,7 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 ### Opening files
 
 - `.jsonl`, `.ndjson` and `.jsonlines` open in JSON Scope by default.
-- `.json` and `.geojson` open as text by default. To use JSON Scope for these, click the editor title button, choose **Open in JSON Scope** in the Explorer context menu, or run the command.
+- `.json`, `.jsonc`, `.json5` and `.geojson` open as text by default. To use JSON Scope for these, click the editor title button, choose **Open in JSON Scope** in the Explorer context menu, or run the command.
 - Run **JSON Scope: Open as Text** to switch back to the text editor at any time.
 
 ## Commands
@@ -91,6 +92,7 @@ Reference machine: a laptop with 16 GB RAM. The whole file is held in memory and
 - `.jsonl`, `.ndjson` and `.jsonlines` files open in JSON Scope by default. To use the text editor, run **Reopen Editor With…**, or set `workbench.editorAssociations`.
 - Format, Minify and Sort Keys need several times the file's size in memory while they run (about 1.3 GB for Format of a 200 MB file), and in place they keep the file as it was for undo: one more copy while it is on the undo stack.
 - Sort Keys orders keys by character code, so `"10"` comes before `"9"` in the file (the tree still lists number-like keys first, as JavaScript does). It re-indents the whole file with its first indent, so a file with one record per line comes out fully expanded.
+- JSON5 is supported only as far as comments and trailing commas go: single quotes, keys without quotes, hex numbers, `Infinity` and `NaN` show the error view. JSONL lines with comments are invalid lines.
 - A file whose top level has more than about 1.5 million items or lines cannot be scrolled to the end. Expand all stops after 1,000,000 rows.
 
 ## Privacy
@@ -101,18 +103,17 @@ No network requests. No telemetry. Your files never leave your machine.
 
 In the order planned, one release each:
 
-1. JSONC and JSON5: files with comments and trailing commas open instead of showing an error.
-2. Search matches highlighted in the tree, with `F3` / `Shift+F3` to jump between them.
-3. Go to path: type a path such as `$.orders[3].customer` and jump to it.
-4. Remember expanded nodes, the selection and the view between sessions.
-5. Keyboard shortcut help, and the breadcrumb and path bar merged into one.
-6. Export a table as CSV.
-7. Flatten nested objects into table columns.
-8. Hide, reorder and pin table columns.
-9. Column statistics: counts, distinct values, min and max.
-10. Decode values on hover: timestamps, Base64 and more.
-11. Generate types (TypeScript and others) from JSON.
-12. Compare two JSON files.
+1. Search matches highlighted in the tree, with `F3` / `Shift+F3` to jump between them.
+2. Go to path: type a path such as `$.orders[3].customer` and jump to it.
+3. Remember expanded nodes, the selection and the view between sessions.
+4. Keyboard shortcut help, and the breadcrumb and path bar merged into one.
+5. Export a table as CSV.
+6. Flatten nested objects into table columns.
+7. Hide, reorder and pin table columns.
+8. Column statistics: counts, distinct values, min and max.
+9. Decode values on hover: timestamps, Base64 and more.
+10. Generate types (TypeScript and others) from JSON.
+11. Compare two JSON files.
 
 ## License
 

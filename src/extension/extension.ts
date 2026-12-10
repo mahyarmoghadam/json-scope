@@ -15,7 +15,7 @@ async function openWith(uri?: vscode.Uri): Promise<void> {
 }
 
 async function suggestForLargeFile(tab: vscode.Tab): Promise<void> {
-  if (!(tab.input instanceof vscode.TabInputText) || !/\.(json|geojson)$/i.test(tab.input.uri.path)) return;
+  if (!(tab.input instanceof vscode.TabInputText) || !/\.(json|jsonc|json5|geojson)$/i.test(tab.input.uri.path)) return;
   const { uri } = tab.input;
   const config = vscode.workspace.getConfiguration("jsonScope");
   if (asked.has(uri.toString()) || !config.get<boolean>("suggestForLargeFiles", true)) return;
@@ -65,7 +65,7 @@ export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvi
     vscode.commands.registerCommand("jsonScope.openFile", async () => {
       const [uri] = (await vscode.window.showOpenDialog({
         canSelectMany: false,
-        filters: { "JSON / JSONL": ["json", "geojson", "jsonl", "ndjson", "jsonlines"] },
+        filters: { "JSON / JSONL": ["json", "jsonc", "json5", "geojson", "jsonl", "ndjson", "jsonlines"] },
       })) ?? [];
       if (uri) await openWith(uri);
     }),

@@ -77,6 +77,12 @@
             "filenamePattern": "*.json"
           },
           {
+            "filenamePattern": "*.jsonc"
+          },
+          {
+            "filenamePattern": "*.json5"
+          },
+          {
             "filenamePattern": "*.geojson"
           },
           {
@@ -333,7 +339,7 @@
       "editor/title": [
         {
           "command": "jsonScope.openWith",
-          "when": "resourceExtname =~ /\\.(json|geojson)$/ && activeEditor == workbench.editors.files.textFileEditor",
+          "when": "resourceExtname =~ /\\.(json|jsonc|json5|geojson)$/ && activeEditor == workbench.editors.files.textFileEditor",
           "group": "navigation"
         },
         {
@@ -360,7 +366,7 @@
       "explorer/context": [
         {
           "command": "jsonScope.openWith",
-          "when": "resourceExtname =~ /\\.(json|geojson|jsonl|ndjson|jsonlines)$/",
+          "when": "resourceExtname =~ /\\.(json|jsonc|json5|geojson|jsonl|ndjson|jsonlines)$/",
           "group": "navigation"
         }
       ]

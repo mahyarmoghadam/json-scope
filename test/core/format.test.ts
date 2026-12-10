@@ -66,6 +66,12 @@ describe("styleOf", () => {
 });
 
 describe("reformatText", () => {
+  test("JSONC (comments, trailing commas) is refused with the message", () => {
+    for (const t of ['{"a": 1 // x\n}', '{"a": [1,]}'])
+      expect(() => reformatText(t, "json", "minify", "  ")).toThrow("This file has comments or trailing commas, which Format, Minify and Sort Keys would remove.");
+    expect(() => reformatText('{"a": 1 "b": 2}', "json", "minify", "  ")).toThrow("Not valid JSON at line 1");
+  });
+
   test("JSON: format keeps the file's indent (one-line files get the given one), minify, sort keeps the layout; final newline kept", () => {
     const pretty4 = '{\r\n    "b": [1],\r\n    "a": 2\r\n}\r\n', flat = '{"b":[1],"a":2}';
     expect(reformatText(flat, "json", "format", "\t")).toBe('{\n\t"b": [\n\t\t1\n\t],\n\t"a": 2\n}');

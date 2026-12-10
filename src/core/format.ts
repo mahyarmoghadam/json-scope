@@ -1,4 +1,5 @@
 import { indentUnit, multiLine } from "./structure";
+import { blankJsonc } from "./jsonc";
 import type { JsonKind } from "./types";
 
 /**
@@ -203,5 +204,11 @@ export function reformatText(text: string, kind: JsonKind, how: How, indent: str
     });
     return reformat("[" + items.join(",") + "]", { indent, eol: own.eol, sort: false }) + tail;
   }
-  return reformat(text, { indent: how === "minify" ? null : sort ? own.indent : own.indent ?? indent, eol: own.eol, sort }) + tail;
+  try {
+    return reformat(text, { indent: how === "minify" ? null : sort ? own.indent : own.indent ?? indent, eol: own.eol, sort }) + tail;
+  } catch (err) {
+    // Checked only after a failure, so valid JSON pays nothing for it.
+    if (!(err instanceof RangeError) && blankJsonc(text) !== text) throw new Error("This file has comments or trailing commas, which Format, Minify and Sort Keys would remove.");
+    throw err;
+  }
 }

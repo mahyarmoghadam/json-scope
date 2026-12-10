@@ -714,7 +714,7 @@ const tests: [string, () => Promise<void>][] = [
     assert.strictEqual(vscode.window.activeTextEditor!.document.getText(), '[\n    {\n        "a": 1\n    },\n    [\n        2\n    ]\n]\n');
     assert.deepStrictEqual(asked, ["Sort Keys"], "JSONL format did not ask where");
     await vscode.commands.executeCommand("workbench.action.revertAndCloseActiveEditor");
-    const bad = tempFile("f5.json", '{"a": 1,}');
+    const bad = tempFile("f5.json", '{"a": 1 "b": 2}');
     const b = await openDoc(bad);
     p.reformatPrompt.where = async () => false;
     await assert.rejects(p.reformat(b.doc, "minify"), /line 1, column 9/);
@@ -750,6 +750,40 @@ const tests: [string, () => Promise<void>][] = [
     p.reformatPrompt.where = where;
     p.reformatted = reformatted;
     await discard(uri);
+  }],
+  ["jsonc: a .jsonc file opens, edits keep comments, undo is exact, save writes, Format refused", async () => {
+    const C = '{\n  // about a\n  "a": 1, // a note\n  /* about b */\n  "b": 2,\n  "c": 3 // c note\n}\n', uri = tempFile("c1.jsonc", C);
+    const { p, doc } = await openDoc(uri);
+    assert.strictEqual(nodes(p), 4, "parsed despite the comments");
+    await p.edit(doc, ["a"], "5");
+    assert.strictEqual(doc.text, C.replace('"a": 1', '"a": 5'));
+    await p.structural(doc, "delete", { path: ["b"], type: "number", key: "b" });
+    assert.strictEqual(doc.text, '{\n  // about a\n  "a": 5, // a note\n  "c": 3 // c note\n}\n');
+    await vscode.commands.executeCommand("undo");
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => doc.text === C, "undo twice restores the exact text");
+    await vscode.commands.executeCommand("redo");
+    await waitFor(() => doc.text === C.replace('"a": 1', '"a": 5'), "redo");
+    await vscode.workspace.save(uri);
+    await waitFor(() => !isDirty(uri), "saved");
+    assert.strictEqual(fs.readFileSync(uri.fsPath, "utf8"), C.replace('"a": 1', '"a": 5'), "comments written back");
+    const { where } = p.reformatPrompt;
+    p.reformatPrompt.where = async () => false;
+    await assert.rejects(p.reformat(doc, "minify"), /comments or trailing commas/);
+    p.reformatPrompt.where = where;
+    await discard(uri);
+  }],
+  ["jsonc: .jsonc and .json5 have the open entries", async () => {
+    const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;
+    const viewer = (pkg.contributes.customEditors as { viewType: string; selector: { filenamePattern: string }[] }[]).find((e) => e.viewType === "jsonScope.viewer")!;
+    for (const ext of ["jsonc", "json5"]) {
+      assert.ok(viewer.selector.some((s) => s.filenamePattern === `*.${ext}`), `viewer selector has *.${ext}`);
+      for (const menu of ["editor/title", "explorer/context"]) {
+        const when = (pkg.contributes.menus[menu] as { command: string; when: string }[]).find((m) => m.command === "jsonScope.openWith")!.when;
+        const re = new RegExp(/resourceExtname =~ \/(.+?)\/(?: |$)/.exec(when)![1].replace(/\\\\/g, "\\"));
+        assert.ok(re.test(`.${ext}`), `${menu} offers Open in JSON Scope for .${ext}`);
+      }
+    }
   }],
   ["reformat: commands are registered and shown only in JSON Scope editors", async () => {
     const all = await vscode.commands.getCommands(true);
