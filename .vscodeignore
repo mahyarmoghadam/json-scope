@@ -10,6 +10,7 @@ out/
 .superpowers/
 graphify-out/
 media/icon.svg
+media/screenshots/
 **/*.map
 *.vsix
 Response-*.json

@@ -4,7 +4,11 @@ A fast, free and open-source JSON and JSONL viewer for VS Code that stays respon
 
 At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON Scope opens such files in a virtual tree and table instead. Parsing runs off the UI thread, so the editor never freezes.
 
-<!-- screenshots: add tree.png, table.png -->
+![The tree view with the value panel showing the selected object](media/screenshots/tree.png)
+
+![The table view of a JSONL file, filtered to errors and sorted by a column](media/screenshots/table.png)
+
+![Search results with their paths and the match highlighted](media/screenshots/search.png)
 
 ## Features
 
