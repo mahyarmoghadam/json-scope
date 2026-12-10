@@ -773,6 +773,16 @@ const tests: [string, () => Promise<void>][] = [
     p.reformatPrompt.where = where;
     await discard(uri);
   }],
+  ["go to path: Ctrl+G in a focused JSON Scope editor; a path given to the command skips the box", async () => {
+    assert.ok((await vscode.commands.getCommands(true)).includes("jsonScope.goToPath"), "registered");
+    const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;
+    const k = (pkg.contributes.keybindings as { command: string; key: string; mac?: string; when: string }[]).find((b) => b.command === "jsonScope.goToPath");
+    assert.strictEqual(k?.key, "ctrl+g");
+    assert.strictEqual(k?.when, "activeCustomEditorId =~ /^jsonScope\\./ && !panelFocus && !sideBarFocus && !auxiliaryBarFocus && !inQuickOpen");
+    // With a path argument: no input box to wait for; an invalid one is refused without throwing.
+    await vscode.commands.executeCommand("jsonScope.goToPath", "$.result");
+    await vscode.commands.executeCommand("jsonScope.goToPath", "$..x");
+  }],
   ["search: Next and Previous Match are commands; F3 is the view's own key, not a VS Code keybinding", async () => {
     const all = await vscode.commands.getCommands(true);
     const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;

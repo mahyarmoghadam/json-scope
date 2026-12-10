@@ -212,6 +212,10 @@ export function onHost(m: ToWebview): void {
     if (e) panelEdit.value = { ...e, saving: false, error: m.message };
     if (e?.cell) showNote(m.message);
   }
+  else if (m.t === "goTo") {
+    view.value = "tree";
+    toWorker({ t: "goTo", paths: m.paths });
+  }
   else if (m.t === "command") {
     if (m.name === "tree") view.value = "tree";
     else if (m.name === "table") showTable();
@@ -259,6 +263,7 @@ function onWorker(m: FromWorker): void {
     case "changed":
       if (m.applied) opBusy = false;
       if (m.hidden) showNote("The new row is hidden by a filter.");
+      if (m.note) showNote(m.note);
       return batch(() => {
         // The table's rows moved: read them again (an empty cache also keeps a quick second Delete from using a stale row).
         if (m.applied) tableCache.value = new Map();

@@ -9,6 +9,7 @@ export type ToWorker =
   | { t: "rows"; req: number; start: number; end: number }
   | { t: "toggle"; index: number; expand: boolean; deep?: boolean }
   | { t: "reveal"; path: Seg[] }
+  | { t: "goTo"; paths: Seg[][] } // Go to Path: the readings of a typed path, in order (see core/path goTo)
   | { t: "ancestors"; req: number; index: number }
   | { t: "query"; req: number; mode: "search" | "regex" | "jsonpath"; q: string }
   | { t: "forgetQuery" } // the search was closed: changes no longer update its results
@@ -29,7 +30,8 @@ export type FromWorker =
   | { t: "warn"; message: string }
   // `tableFocus`: the open table's selected row (view position) after an apply; `hidden`: an added row is filtered out.
   // `applied`: the answer to an `apply` (the webview's one-operation-at-a-time gate waits for it).
-  | { t: "changed"; total: number; focus?: number; tableFocus?: number; hidden?: true; applied?: true }
+  // `note`: for the user (Go to Path: what is missing).
+  | { t: "changed"; total: number; focus?: number; tableFocus?: number; hidden?: true; applied?: true; note?: string }
   | { t: "results"; req: number; hits: HitList } | { t: "queryError"; req: number; message: string }
   | { t: "copyText"; text: string }
   | { t: "value"; req: number; path: Seg[]; shown: Shown | null } // null: nothing there (e.g. a table cell without that key)
@@ -39,7 +41,7 @@ export type FromWorker =
   | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; types: (ValueType | "")[][]; sourceIndex: number[] };
 // host <-> webview
 // `keep`: the file changed on disk; reload it keeping the view, selection, table state and search.
-export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table"; keep?: true } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" | "nextMatch" | "previousMatch" } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
+export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table"; keep?: true } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" | "nextMatch" | "previousMatch" } | { t: "goTo"; paths: Seg[][] } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
   // `undo`: from undo/redo, so an editor open in the webview stays open. `line`: a whole JSONL line (see ToWorker edit).
   // `op`: a structural change (delete, rename, add, or its undo/redo) for the worker to apply; `path`, `json` then unused.
   | { t: "edited"; path: Seg[]; json: string; undo?: true; line?: number; op?: TreeOp } | { t: "editError"; message: string }

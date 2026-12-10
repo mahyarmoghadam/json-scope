@@ -223,3 +223,12 @@ test("an undo can put back a JSONC value (comments, trailing comma)", () => {
   expect(send({ t: "edit", path: ["a"], json: "[1, /* x */ 2,]" })[0]).toMatchObject({ t: "changed" });
   expect(send({ t: "value", req: 1, path: ["a", 1] })[0]).toMatchObject({ shown: { text: "2" } });
 });
+
+test("goTo reveals the path; a missing part comes back as a note on the deepest part found", () => {
+  const { send } = setup();
+  const ok = send({ t: "goTo", paths: [["team", "users", "1", "name"]] })[0] as Extract<FromWorker, { t: "changed" }>;
+  expect(ok).toMatchObject({ t: "changed" });
+  expect(ok.focus).toBeGreaterThan(0);
+  expect(ok.note).toBeUndefined();
+  expect(send({ t: "goTo", paths: [["team", "x"]] })[0]).toMatchObject({ t: "changed", focus: 0, note: 'No "x" in $.team' });
+});

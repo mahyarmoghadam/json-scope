@@ -2,7 +2,7 @@ import { visit } from "jsonc-parser";
 import { blankJsonc } from "../core/jsonc";
 import { invalidLine, parseDocument, parseText } from "../core/parse";
 import { MAX_ROWS, TreeModel } from "../core/tree";
-import { formatJsPath, formatJsonPath } from "../core/path";
+import { formatJsPath, formatJsonPath, goTo } from "../core/path";
 import { search, updateHits, type HitChange } from "../core/search";
 import { applyOp, opPath, shiftPath, type TreeOp } from "../core/ops";
 import { runJsonPath } from "../core/jsonpath";
@@ -218,6 +218,11 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         const capped = tree.toggle(m.index, m.expand, m.deep);
         post({ t: "changed", total: tree.length });
         if (capped) post({ t: "warn", message: `Expanded the first ${MAX_ROWS.toLocaleString("en-US")} rows only.` });
+        break;
+      }
+      case "goTo": {
+        const r = goTo(root, m.paths), i = tree.reveal(r.path);
+        post({ t: "changed", total: tree.length, ...(i < 0 ? {} : { focus: i }), ...(r.missing ? { note: r.missing } : {}) });
         break;
       }
       case "reveal": {

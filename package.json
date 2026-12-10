@@ -121,6 +121,11 @@
         "category": "JSON Scope"
       },
       {
+        "command": "jsonScope.goToPath",
+        "title": "Go to Path",
+        "category": "JSON Scope"
+      },
+      {
         "command": "jsonScope.nextMatch",
         "title": "Next Match",
         "category": "JSON Scope"
@@ -387,6 +392,11 @@
         "key": "ctrl+f",
         "mac": "cmd+f",
         "when": "activeCustomEditorId =~ /^jsonScope\\./"
+      },
+      {
+        "command": "jsonScope.goToPath",
+        "key": "ctrl+g",
+        "when": "activeCustomEditorId =~ /^jsonScope\\./ && !panelFocus && !sideBarFocus && !auxiliaryBarFocus && !inQuickOpen"
       }
     ],
     "configuration": {

@@ -397,3 +397,20 @@ describe("F3 / Shift+F3", () => {
     expect(hitPaths.value.size).toBe(0);
   });
 });
+
+describe("Go to Path", () => {
+  const toW: ToWorker[] = [];
+  beforeEach(() => { attachWorker({ postMessage: (m: ToWorker) => toW.push(m) } as unknown as Worker); toW.length = 0; note.value = null; });
+
+  test("the host's goTo shows the tree and asks the worker", () => {
+    view.value = "results";
+    onHost({ t: "goTo", paths: [["a", 1]] });
+    expect(view.value).toBe("tree");
+    expect(toW).toEqual([{ t: "goTo", paths: [["a", 1]] }]);
+  });
+
+  test("a note from the worker is shown", () => {
+    onWorkerMessage({ t: "changed", total: 3, focus: 0, note: 'No "x" in $' });
+    expect(note.value).toBe('No "x" in $');
+  });
+});

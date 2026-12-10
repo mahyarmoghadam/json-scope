@@ -1,8 +1,12 @@
 import * as vscode from "vscode";
 import type { CopyTarget, OpContext, OpName, ToWebview } from "../shared/protocol";
+import { pathsOf } from "../core/path";
 import { asked, JsonScopeEditorProvider, MB, openAsText } from "./provider";
 
 type CommandName = Extract<ToWebview, { t: "command" }>["name"];
+
+/** The last path Go to Path went to, offered again (this session). */
+let lastPath = "";
 
 function activeTabUri(): vscode.Uri | undefined {
   const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
@@ -92,6 +96,20 @@ export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvi
         }
       })),
     vscode.commands.registerCommand("jsonScope.search", toWebview("search")),
+    // `text`: a path given directly (tests, a keybinding's args); otherwise an input box, starting with the last path.
+    vscode.commands.registerCommand("jsonScope.goToPath", async (text?: unknown) => {
+      const panel = provider.active;
+      if (!panel) return void vscode.window.showInformationMessage("Open a file in JSON Scope first.");
+      const typed = typeof text === "string" ? text : await vscode.window.showInputBox({
+        title: "Go to Path", value: lastPath, prompt: "$.orders[3].customer, data.orders[3], orders.3.customer or /orders/3/customer",
+        validateInput: (t) => { const p = pathsOf(t); return Array.isArray(p) ? null : p.error; },
+      });
+      if (typed === undefined) return;
+      const paths = pathsOf(typed);
+      if (!Array.isArray(paths)) return void vscode.window.showWarningMessage(paths.error);
+      lastPath = typed.trim();
+      provider.post({ t: "goTo", paths }, panel);
+    }),
     vscode.commands.registerCommand("jsonScope.nextMatch", toWebview("nextMatch")),
     vscode.commands.registerCommand("jsonScope.previousMatch", toWebview("previousMatch")),
     vscode.commands.registerCommand("jsonScope.jsonPath", toWebview("jsonpath")),
