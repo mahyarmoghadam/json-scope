@@ -40,8 +40,12 @@ export class JsonScopeDocument implements vscode.CustomDocument {
    * when dropped, or the file changed since): records from an older generation are refused.
    */
   generation = 0;
-  /** The mtime of the text last dropped without unsaved edits (read back unchanged: same generation); -1: none. */
-  private forgottenAt = -1;
+  /**
+   * The text last dropped without unsaved edits, by its file's mtime and its length: read back with both the same, it is
+   * taken as the same text (same generation). null: none, or known to have changed.
+   * shortcut: a write within the same mtime tick that keeps the length is not seen; hash the text if that shows up.
+   */
+  private forgotten: { mtime: number; length: number } | null = null;
   /** How often the content was sent to the webview (read by the integration tests). */
   loads = 0;
   private loading: Promise<string> | null = null;
@@ -70,7 +74,8 @@ export class JsonScopeDocument implements vscode.CustomDocument {
       const [{ mtime }, bytes] = await Promise.all([vscode.workspace.fs.stat(this.uri), vscode.workspace.fs.readFile(this.uri)]);
       this.bom = hasBom(bytes);
       this.text = decode(bytes);
-      if (mtime !== this.forgottenAt) this.generation++;
+      const f = this.forgotten;
+      if (!f || f.mtime !== mtime || f.length !== this.text.length) this.generation++;
       this.mtime = mtime;
       this.loading = null;
       return this.text;
@@ -89,9 +94,10 @@ export class JsonScopeDocument implements vscode.CustomDocument {
     await vscode.workspace.fs.writeFile(target, await this.bytes());
   }
 
-  /** Forgets unsaved edits: the next read comes from disk. */
-  forget(): void {
-    if (this.text !== null) this.forgottenAt = this.dirty ? -1 : this.mtime;
+  /** Forgets unsaved edits: the next read comes from disk. `changed`: the file is known to have changed on disk. */
+  forget(changed = false): void {
+    if (changed) this.forgotten = null;
+    else if (this.text !== null) this.forgotten = this.dirty ? null : { mtime: this.mtime, length: this.text.length };
     this.text = null;
     this.mtime = 0;
   }

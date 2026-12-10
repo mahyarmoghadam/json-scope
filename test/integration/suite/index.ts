@@ -606,6 +606,28 @@ const tests: [string, () => Promise<void>][] = [
     assert.ok(doc.text === null || doc.text === disk);
     await done();
   }],
+  ["structural: undo is refused after a revert that read a different file with the same mtime", async () => {
+    const uri = tempFile("s9.json", smallJson());
+    const { p, doc } = await openDoc(uri);
+    const events: { undo(): Promise<void> }[] = [];
+    const sub = p.onDidChangeCustomDocument((e: (typeof events)[number]) => events.push(e));
+    try {
+      await p.edit(doc, ["s"], '"a"');
+      await p.saveCustomDocument(doc, token());
+      const saved = doc.mtime;
+      // Written within the same timestamp: what the undo expects is still at its offset, only the length differs.
+      fs.writeFileSync(uri.fsPath, fs.readFileSync(uri.fsPath, "utf8") + "  ");
+      fs.utimesSync(uri.fsPath, saved / 1000, saved / 1000);
+      assert.strictEqual((await vscode.workspace.fs.stat(uri)).mtime, saved, "same mtime");
+      await p.revertCustomDocument(doc, token());
+      await events[0].undo();
+      const disk = fs.readFileSync(uri.fsPath, "utf8");
+      assert.ok(doc.text === null || doc.text === disk, "the undo was refused");
+    } finally {
+      sub.dispose();
+    }
+    await discard(uri);
+  }],
   ["structural: JSONL delete line, undo", async () => {
     const original = fs.readFileSync(path.join(fixtures, "small.jsonl"), "utf8");
     const uri = tempFile("s8.jsonl", original);

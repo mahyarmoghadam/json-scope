@@ -321,3 +321,21 @@ export function updateHits(hits: HitList, op: TreeOp | { k: "set"; path: Seg[] }
   - commit `chore: release 0.6.0`;
   - `git tag v0.6.0`.
   - Do not push: ask the owner.
+
+## Deferred after the final review
+
+Known limits, kept documented rather than fixed in 0.6 (owner's call):
+
+- **Stale undo after a same-tick outside write.** Undo/redo is refused once the text was read again from disk and may
+  differ. Auto-reload always refuses (the file is known to have changed). Revert File of a tab without unsaved edits
+  keeps the undo stack usable only if the file's mtime *and* length are unchanged. An outside write in the same mtime
+  tick that keeps the exact length, followed by Revert File, is not detected. Closing it fully needs a content hash
+  (about a second per Revert on a 500 MB file).
+- **Scanner under object ancestors** scans to the end of each object on the path (duplicate-key check): about
+  170–340 ms per operation at 100 MB, an estimated 0.9–1.7 s at 500 MB, in the extension host.
+- **Undo of a deleted subtree with a search open** searches the restored values again: about 280 ms for 1,000,000 rows.
+- A scalar added to a table of objects shows as a blank row (no `value` column is added).
+- JSONL: deleting the last line of a file without a final line break leaves a line break at the end.
+- An emptied container keeps its expanded state.
+- Older than 0.6: JSONL row labels mix ordinals and file line numbers when blank lines are present; the first edit
+  reads the file from disk, which may be newer than what the view loaded.

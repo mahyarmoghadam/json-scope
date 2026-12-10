@@ -263,7 +263,7 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     }
     if (mtime === doc.diskMtime) return; // our own save, or nothing new
     if (!doc.dirty) {
-      doc.forget();
+      doc.forget(true);
       return this.load(panel, doc, true);
     }
     if (this.askedAbout.get(doc) === mtime) return;
