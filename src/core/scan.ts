@@ -18,6 +18,8 @@ export interface Located extends Span {
   open: number; close: number;
   /** Its key appears more than once in that object (JSON.parse keeps the last; so does locate). */
   duplicate: boolean;
+  /** The keys of that object (null for an array or JSONL lines). */
+  keys: Set<string> | null;
 }
 export interface Container { open: number; close: number; count: number; last: Member | null; keys: Set<string> | null }
 
@@ -108,14 +110,16 @@ function find(t: string, open: number, seg: Seg, needEnd: boolean): Omit<Located
   if (obj !== (typeof seg === "string")) return null;
   let hit: Member | null = null, index = -1, prev: Member | null = null, next: Member | null = null, count = 0;
   let last: Member | null = null, wantNext = false;
+  const keys = obj ? new Set<string>() : null;
   const close = eachMember(t, open, (m, key, i) => {
+    if (keys && key !== null) keys.add(key);
     if (wantNext) { next = m; wantNext = false; if (!obj && !needEnd) return true; }
     if (obj ? key === seg : i === seg) { hit = m; index = i; prev = last; next = null; wantNext = true; count++; }
     last = m;
     return false;
   });
   if (close === -2 || !hit) return null;
-  return { member: hit, index, prev, next, open, close: close >= 0 ? close : -1, duplicate: count > 1 };
+  return { member: hit, index, prev, next, open, close: close >= 0 ? close : -1, duplicate: count > 1, keys };
 }
 
 /** Where the value at `path` is (path.length ≥ 1; for JSONL, path[0] is the line); null if nothing is there. */
@@ -205,7 +209,7 @@ function lineMember(t: string, n: number): Located | null {
   let hit: Located | null = null, prev: Member | null = null;
   eachLine(t, (m, raw, i) => {
     if (hit) { hit.next = m; return true; }
-    if (i === n) hit = { ...raw, member: m, index: i, prev, next: null, open: -1, close: t.length, duplicate: false };
+    if (i === n) hit = { ...raw, member: m, index: i, prev, next: null, open: -1, close: t.length, duplicate: false, keys: null };
     prev = m;
     return false;
   });
