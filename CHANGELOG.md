@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.0 — 2026-12-10
+
+- **Comments and trailing commas (JSONC).** Files with `//` and `/* */` comments and trailing commas, such as `tsconfig.json` or VS Code's `settings.json`, open instead of showing the error view. Search, edit, rename, delete, add, undo and save work as in any JSON file.
+- Comments stay in the file: an edit changes only its spot, and deleting a member takes only its own comments (the comment lines directly above it and the rest of its line). Line endings are kept.
+- `.jsonc` and `.json5` files get **Open in JSON Scope**. Full JSON5 syntax (single quotes, keys without quotes) still shows the error view.
+- Format, Minify and Sort Keys are refused on these files, since they would remove the comments.
+- The error view no longer reports comments or trailing commas; it says when a comment is not closed.
+
 ## 0.7.0 — 2026-12-10
 
 - **Format**, **Minify** and **Sort Keys**, from the editor's **…** menu or the Command Palette. Each asks whether to change this file (one undo step) or open the result in a new tab.
