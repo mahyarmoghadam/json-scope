@@ -25,9 +25,26 @@ export interface Container { open: number; close: number; count: number; last: M
 
 const isWs = (c: number) => c === 32 || c === 10 || c === 13 || c === 9;
 
+/**
+ * JSONC: at `/`, the offset after a `//` comment (at its line break, not included) or a `/* *\/` comment (`t.length`
+ * if unterminated); `i` itself if no comment starts there.
+ */
+export function skipComment(t: string, i: number): number {
+  const n = t.charCodeAt(i + 1);
+  if (t.charCodeAt(i) !== 47 || (n !== 47 && n !== 42)) return i;
+  const end = n === 47 ? t.indexOf("\n", i) : t.indexOf("*/", i + 2);
+  return end < 0 ? t.length : n === 47 ? end : end + 2;
+}
+
+/** Past whitespace and comments. */
 function ws(t: string, i: number): number {
-  while (i < t.length && isWs(t.charCodeAt(i))) i++;
-  return i;
+  for (;;) {
+    while (i < t.length && isWs(t.charCodeAt(i))) i++;
+    if (t.charCodeAt(i) !== 47) return i;
+    const e = skipComment(t, i);
+    if (e === i) return i;
+    i = e;
+  }
 }
 
 /** `t[i]` is '"': the offset after the closing quote (t.length if there is none). */
@@ -51,13 +68,14 @@ function skipValue(t: string, i: number): number {
     for (let j = i; j < t.length; j++) {
       const d = t.charCodeAt(j);
       if (d === 34) j = skipString(t, j) - 1;
+      else if (d === 47) j = Math.max(j, skipComment(t, j) - 1); // a bracket or quote in a comment is not code
       else if (d === 123 || d === 91) depth++;
       else if (d === 125 || d === 93) { if (--depth === 0) return j + 1; }
     }
     return t.length;
   }
   let j = i;
-  for (; j < t.length; j++) { const d = t.charCodeAt(j); if (d === 44 || d === 125 || d === 93 || isWs(d)) break; }
+  for (; j < t.length; j++) { const d = t.charCodeAt(j); if (d === 44 || d === 125 || d === 93 || d === 47 || isWs(d)) break; }
   return j;
 }
 
@@ -101,6 +119,7 @@ function eachMember(
     if (c === close) return j;
     if (c !== 44) return -2;
     j = ws(t, j + 1);
+    if (t.charCodeAt(j) === close) return j; // a trailing comma (JSONC)
   }
 }
 
