@@ -24,6 +24,12 @@ export class JsonScopeDocument implements vscode.CustomDocument {
   text: string | null = null;
   /** The file's mtime when `text` was read from it (kept across a hot-exit backup); 0 until then. */
   mtime = 0;
+  /** The file's mtime when JSON Scope last loaded or saved it: a different one means it changed on disk. */
+  diskMtime = 0;
+  /** The next revert is a Reload after an outside change: keep the place instead of starting over. */
+  keepPlace = false;
+  /** How often the content was sent to the webview (read by the integration tests). */
+  loads = 0;
   private loading: Promise<string> | null = null;
 
   private constructor(readonly uri: vscode.Uri) {

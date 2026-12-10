@@ -57,6 +57,23 @@ async function discard(uri: vscode.Uri): Promise<void> {
   await vscode.commands.executeCommand("workbench.action.closeAllEditors");
 }
 
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const rewrite = (uri: vscode.Uri, items: number) =>
+  fs.writeFileSync(uri.fsPath, JSON.stringify({ items: Array.from({ length: items }, (_, i) => ({ id: i })), s: "ok" }, null, 2));
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const nodes = (p: any): number => [...p.stats.values()][0]?.nodes ?? -1;
+
+/** Opens a fresh temp file of `items` items and stubs the changed-on-disk prompt; `calls` records what it was asked. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function watched(name: string, answer?: string): Promise<{ p: any; doc: any; uri: vscode.Uri; calls: string[]; done(): Promise<void> }> {
+  const uri = tempFile(name, "");
+  rewrite(uri, 3);
+  const { p, doc } = await openDoc(uri);
+  const calls: string[] = [], keep = p.changedPrompt.ask;
+  p.changedPrompt.ask = async (n: string) => { calls.push(n); return answer; };
+  return { p, doc, uri, calls, done: async () => { p.changedPrompt.ask = keep; await discard(uri); } };
+}
+
 const tests: [string, () => Promise<void>][] = [
   ["openWith small.json opens the jsonScope.viewer custom editor and loads the file", async () => {
     const ext = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope");
@@ -300,6 +317,91 @@ const tests: [string, () => Promise<void>][] = [
     assert.ok(doc.mtime > 0);
     assert.strictEqual(restored.mtime, doc.mtime);
     await discard(uri);
+  }],
+  ["auto-reload: an outside change reloads and the tab stays clean", async () => {
+    const { p, doc, uri, done } = await watched("r1.json");
+    const loads = doc.loads, before = nodes(p);
+    rewrite(uri, 5);
+    await waitFor(() => doc.loads > loads, "a reload");
+    await waitFor(() => nodes(p) > before, "the new content");
+    assert.ok(!isDirty(uri));
+    await done();
+  }],
+  ["auto-reload: own save does not reload or ask", async () => {
+    const { p, doc, uri, calls, done } = await watched("r2.json");
+    await p.edit(doc, ["s"], '"mine"');
+    await waitFor(() => isDirty(uri), "dirty");
+    const loads = doc.loads;
+    await vscode.workspace.save(uri);
+    await sleep(1000);
+    assert.strictEqual(doc.loads, loads);
+    assert.deepStrictEqual(calls, []);
+    await done();
+  }],
+  ["auto-reload: two quick writes reload once, with the second content", async () => {
+    const { p, doc, uri, done } = await watched("r3.json");
+    const loads = doc.loads;
+    rewrite(uri, 4);
+    await sleep(50);
+    rewrite(uri, 8);
+    await sleep(1500);
+    assert.strictEqual(doc.loads, loads + 1);
+    await waitFor(() => nodes(p) === 1 + 1 + 8 * 2 + 1, "the second content's nodes"); // root, items, 8 × (item + id), s
+    await done();
+  }],
+  ["auto-reload: an invalid write, then a valid one, reloads both times", async () => {
+    const { p, doc, uri, done } = await watched("r4.json");
+    const loads = doc.loads;
+    fs.writeFileSync(uri.fsPath, '{"broken":');
+    await waitFor(() => doc.loads === loads + 1, "the reload of the broken file");
+    rewrite(uri, 2);
+    await waitFor(() => doc.loads === loads + 2, "the reload of the fixed file");
+    await waitFor(() => nodes(p) > 0, "nodes");
+    await done();
+  }],
+  ["auto-reload: a deleted and recreated file reloads", async () => {
+    const { doc, uri, done } = await watched("r5.json");
+    const loads = doc.loads;
+    fs.unlinkSync(uri.fsPath);
+    await sleep(100);
+    rewrite(uri, 6);
+    await waitFor(() => doc.loads > loads, "a reload after the file came back");
+    await done();
+  }],
+  ["auto-reload: unsaved edits + change, Keep Mine keeps them", async () => {
+    const { p, doc, uri, calls, done } = await watched("r6.json", "Keep Mine");
+    await p.edit(doc, ["s"], '"mine"');
+    await waitFor(() => isDirty(uri), "dirty");
+    rewrite(uri, 5);
+    await waitFor(() => calls.length === 1, "the prompt");
+    assert.deepStrictEqual(calls, ["r6.json"]);
+    await sleep(500);
+    assert.ok(isDirty(uri));
+    assert.ok(doc.text.includes('"s": "mine"'));
+    await done();
+  }],
+  ["auto-reload: unsaved edits + change, Reload drops them and reloads", async () => {
+    const { p, doc, uri, done } = await watched("r7.json", "Reload");
+    await p.edit(doc, ["s"], '"mine"');
+    await waitFor(() => isDirty(uri), "dirty");
+    const loads = doc.loads;
+    rewrite(uri, 5);
+    await waitFor(() => !isDirty(uri), "clean after Reload");
+    await waitFor(() => doc.loads > loads, "a reload");
+    assert.strictEqual(doc.text, null);
+    await done();
+  }],
+  ["auto-reload: after Keep Mine, undoing to clean catches up with the file", async () => {
+    const { p, doc, uri, calls, done } = await watched("r8.json", "Keep Mine");
+    await p.edit(doc, ["s"], '"mine"');
+    await waitFor(() => isDirty(uri), "dirty");
+    rewrite(uri, 5);
+    await waitFor(() => calls.length === 1, "the prompt");
+    const loads = doc.loads;
+    await vscode.commands.executeCommand("undo");
+    await waitFor(() => !isDirty(uri), "clean");
+    await waitFor(() => doc.loads > loads, "the catch-up reload");
+    await done();
   }],
 ];
 
