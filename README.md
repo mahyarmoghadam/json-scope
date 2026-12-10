@@ -99,12 +99,20 @@ No network requests. No telemetry. Your files never leave your machine.
 
 ## Coming soon
 
-**v0.3: tools**
-- jq queries.
-- Compare two JSON files.
-- Export a table as CSV.
-- JWT and Base64 decoder.
-- A sidebar with recent files.
+In the order planned, one release each:
+
+1. JSONC and JSON5: files with comments and trailing commas open instead of showing an error.
+2. Search matches highlighted in the tree, with `F3` / `Shift+F3` to jump between them.
+3. Go to path: type a path such as `$.orders[3].customer` and jump to it.
+4. Remember expanded nodes, the selection and the view between sessions.
+5. Keyboard shortcut help, and the breadcrumb and path bar merged into one.
+6. Export a table as CSV.
+7. Flatten nested objects into table columns.
+8. Hide, reorder and pin table columns.
+9. Column statistics: counts, distinct values, min and max.
+10. Decode values on hover: timestamps, Base64 and more.
+11. Generate types (TypeScript and others) from JSON.
+12. Compare two JSON files.
 
 ## License
 
