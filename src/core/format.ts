@@ -19,23 +19,22 @@ interface Frame { obj: boolean; keys: string[]; members: string[]; parts: string
 
 const VALUE = 0, KEY = 1, COLON = 2, NEXT = 3, DONE = 4;
 
-/** The index just past the string starting at `i` (its closing quote: one with an even number of backslashes before it); -1 if none. */
+// A whole JSON string, checked as JSON.parse checks it: no raw control characters, only valid escapes.
+// One character per step: `[^…]+` inside the `*` would backtrack exponentially on a string with no closing quote.
+const STR = /"(?:[^"\\\u0000-\u001f]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*"/y;
+
+/** The index just past the valid JSON string starting at `i`; -1 if it is not one. */
 function stringEnd(text: string, i: number): number {
-  for (let j = i; ;) {
-    j = text.indexOf('"', j + 1);
-    if (j < 0) return -1;
-    let k = j - 1;
-    while (text.charCodeAt(k) === 92) k--;
-    if ((j - k) % 2 === 1) return j + 1;
-  }
+  STR.lastIndex = i;
+  return STR.test(text) ? STR.lastIndex : -1;
 }
 
 /**
  * `text` (one JSON value) laid out in `style`; throws "Not valid JSON at line L, column C" on invalid JSON.
  * One pass. Each piece of output replaces a stretch of `text` (a token, or punctuation with the whitespace around it):
  * stretches that stay as they are are copied as one slice, the rest is gathered into 64 KB chunks, so a 100 MB file
- * makes thousands of pieces, not millions. Strings are found by jumping to their closing quote and not checked inside
- * (the file was parsed when it was opened). Sort Keys gathers each object's members and writes them in key order.
+ * makes thousands of pieces, not millions. Strings are checked as JSON.parse checks them (an invalid JSONL line is
+ * kept as it is). Sort Keys gathers each object's members and writes them in key order.
  */
 export function reformat(text: string, style: Style): string {
   const L = text.length, sort = style.sort, nl = style.indent === null ? "" : style.eol, colon = nl ? ": " : ":";

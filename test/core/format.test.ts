@@ -35,6 +35,15 @@ describe("reformat", () => {
     expect(() => reformat('["a"', mini)).toThrow("line 1, column 5");
     expect(() => reformat('{"a" 1}', mini)).toThrow();
     expect(() => reformat("[01]", mini)).toThrow();
+    // Inside strings too (what JSON.parse refuses): raw control characters and bad escapes, keys included.
+    for (const bad of ['["a\tb"]', '["a\nb"]', '["\\q"]', '["\\u12"]', '["\\u12G4"]', '["\\\\\\x"]', '{"\\q":1,"a":2}']) {
+      expect(() => reformat(bad, mini), bad).toThrow("Not valid JSON at line");
+      expect(() => reformat(bad, { ...mini, sort: true }), bad).toThrow("Not valid JSON at line");
+    }
+    const t = performance.now();
+    expect(() => reformat('["' + "a".repeat(64), mini)).toThrow(); // no closing quote: refused at once, no exponential backtracking
+    expect(performance.now() - t).toBeLessThan(500);
+    expect(reformat('["\\\\", "\\"\\\\\\/\\b\\f\\n\\r\\t\\u00E9"]', mini)).toBe('["\\\\","\\"\\\\\\/\\b\\f\\n\\r\\t\\u00E9"]');
     expect(() => reformat("", mini)).toThrow();
   });
 });
@@ -44,6 +53,7 @@ describe("reformatLines (JSONL)", () => {
     const t = '{ "b": 1, "a": 2 }\r\noops\r\n\r\n[ 1, 2 ]\r\n';
     expect(reformatLines(t, { ...mini, sort: true })).toBe('{"a":2,"b":1}\r\noops\r\n\r\n[1,2]\r\n');
     expect(reformatLines('{"a": 1}', mini)).toBe('{"a":1}');
+    expect(reformatLines('{"b": "\\q"}\n{"a": 1}\n', mini)).toBe('{"b": "\\q"}\n{"a":1}\n'); // an invalid line stays as it is
   });
 });
 
