@@ -2,12 +2,15 @@ import { visit } from "jsonc-parser";
 import { invalidLine, parseDocument, parseText } from "../core/parse";
 import { MAX_ROWS, TreeModel } from "../core/tree";
 import { formatJsPath, formatJsonPath } from "../core/path";
-import { search } from "../core/search";
+import { search, updateHits, type HitChange } from "../core/search";
+import { applyOp, opPath, shiftPath, type TreeOp } from "../core/ops";
 import { runJsonPath } from "../core/jsonpath";
-import { cellOf, cellText, cellType, columnsOf, isTabular, tableView } from "../core/table";
+import { cellOf, cellText, cellType, columnsOf, isTabular, tableView, viewInsert, viewRemove, viewUpdate } from "../core/table";
 import { EDIT_MAX, PANEL_MAX, shownValue } from "../core/value";
 import type { CopyTarget, FromWorker, ToWorker } from "../shared/protocol";
-import type { Seg, Shown } from "../core/types";
+import type { HitList, Seg, Shown } from "../core/types";
+
+const startsWith = (path: Seg[], prefix: Seg[]) => prefix.length <= path.length && prefix.every((s, i) => s === path[i]);
 
 /** First duplicate key in a JSON text, as a warning message (or null). */
 function findDuplicate(text: string): string | null {
@@ -35,7 +38,12 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
   let tree: TreeModel | null = null;
   let table: { arr: unknown[]; cols: string[]; path: Seg[] } | null = null;
   let lineKeys = false;
-  let view: { key: string; idx: number[] } | null = null;
+  type Sort = { col: string; dir: 1 | -1 } | null;
+  let view: { key: string; idx: number[]; sort: Sort; filters: Record<string, string> } | null = null;
+  /** The last text search (plain or regex), kept up to date in place after each change. */
+  let query: { req: number; q: string; opts: { regex?: boolean }; hits: HitList } | null = null;
+  /** Values removed by an operation, by its undo record id: an undo puts the same value back, without parsing. */
+  const removed = new Map<number, unknown>();
   /** The place the last keep-load kept: what was expanded and the selected path. */
   let kept: { open: Set<string>; sel: Seg[] | null } | null = null;
 
@@ -53,7 +61,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
       kept = m.keep ? { open: open ?? new Set(), sel } : null;
       const bytes = new Uint8Array(m.bytes);
       // Let the old content go before parsing: a reload then peaks at what an open does, not twice that.
-      root = undefined; tree = null; table = null; view = null;
+      root = undefined; tree = null; table = null; view = null; query = null; removed.clear();
       const r = parseDocument(bytes, m.kind);
       if (!r.ok) { post({ t: "parseError", error: r.error, stats: r.stats }); return; }
       root = r.root;
@@ -87,6 +95,101 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
     return [[...path, col], Array.isArray(v) ? undefined : own(v, col)];
   }
 
+  /** Where the selection goes after removing `path` (read before it goes): the next sibling, else the previous, else the parent. */
+  function afterRemove(path: Seg[]): Seg[] {
+    const parent = path.slice(0, -1), v = valueAt(parent)[1], seg = path[path.length - 1];
+    if (Array.isArray(v)) { const i = seg as number; return i + 1 < v.length ? path : i > 0 ? [...parent, i - 1] : parent; }
+    const ks = Object.keys(v as object), k = ks.indexOf(seg as string);
+    return k + 1 < ks.length ? [...parent, ks[k + 1]] : k > 0 ? [...parent, ks[k - 1]] : parent;
+  }
+
+  /** Columns for keys of the table's row `i` it does not have yet (appended); posts tableMeta if any. */
+  function newColumns(i: number): void {
+    const row = table!.arr[i];
+    if (row === null || typeof row !== "object" || Array.isArray(row)) return;
+    const add = Object.keys(row).filter((k) => !table!.cols.includes(k));
+    if (!add.length) return;
+    table!.cols = [...table!.cols, ...add];
+    post({ t: "tableMeta", path: table!.path, columns: table!.cols, count: table!.arr.length, keep: true });
+  }
+
+  /** Something inside the table's row at `path` changed: the row is placed again; returns its view position (-1: filtered out). */
+  function rowChanged(path: Seg[]): number | undefined {
+    const i = path[table!.path.length] as number;
+    if (path.length <= table!.path.length + 2) newColumns(i);
+    if (!view) return undefined;
+    const r = viewUpdate(view.idx, i, table!.arr, table!.cols, view.sort, view.filters);
+    view.idx = r.idx;
+    return r.at;
+  }
+
+  /** Brings the last text search's hits up to date and posts them. */
+  function hitsChanged(change: HitChange): void {
+    if (!query) return;
+    query.hits = updateHits(query.hits, change, root, query.q, query.opts);
+    post({ t: "results", req: query.req, hits: query.hits });
+  }
+
+  function apply(tree: TreeModel, op: TreeOp): void {
+    const target = op.k === "remove" ? afterRemove(op.path) : null;
+    const parse = (json: string) => {
+      try {
+        return parseText(json);
+      } catch (e) {
+        // An undo puts back a JSONL line that was invalid.
+        if (op.k !== "insert" || op.line === undefined || !lineKeys || op.parent.length) throw e;
+        return invalidLine(op.line, json, (e as Error).message);
+      }
+    };
+    const r = applyOp(root, op, removed, parse);
+    root = r.root;
+    const parentOf = (p: Seg[]) => valueAt(p)[1];
+    if (op.k === "remove") tree.removeNode(op.path);
+    else if (op.k === "insert") tree.insertNode(op.parent, op.index, parentOf(op.parent));
+    else tree.renameNode(op.parent, op.from, op.to, parentOf(op.parent));
+    const at = op.k === "remove" ? target! : opPath(op);
+    const focus = at.length ? tree.reveal(at) : 0;
+
+    let tableFocus: number | undefined, hidden = false;
+    if (table) {
+      const tp = table.path, path = opPath(op);
+      if (op.k === "remove" && startsWith(tp, op.path)) {
+        // The table, or a container above it, is gone.
+        post({ t: "tableMeta", path: tp, columns: [], count: 0 });
+        table = null; view = null;
+      } else if (op.k === "remove" && op.path.length === tp.length + 1 && startsWith(op.path, tp)) {
+        const i = op.path[tp.length] as number;
+        if (view) {
+          const was = view.idx.indexOf(i);
+          view.idx = viewRemove(view.idx, i);
+          // The row that moved up into its place, or the new last row.
+          if (was >= 0) tableFocus = Math.min(was, view.idx.length - 1);
+        }
+      } else if (op.k === "insert" && op.parent.length === tp.length && startsWith(op.parent, tp)) {
+        if (view) {
+          const v = viewInsert(view.idx, op.index, table.arr, table.cols, view.sort, view.filters);
+          view.idx = v.idx;
+          if (v.at < 0) hidden = true; else tableFocus = v.at;
+        }
+        newColumns(op.index);
+      } else if (path.length > tp.length && startsWith(path, tp)) {
+        tableFocus = rowChanged(op.k === "remove" ? op.path : path);
+      } else {
+        // A change before the table in an array above it, or a renamed container above it: the table's path moves.
+        const p = shiftPath(tp, op);
+        if (p && p !== tp && p.some((s, k) => s !== tp[k])) {
+          table.path = p;
+          post({ t: "tableMeta", path: p, columns: table.cols, count: table.arr.length, keep: true });
+        }
+      }
+    }
+    hitsChanged({ op, value: r.value });
+    post({
+      t: "changed", total: tree.length, ...(focus >= 0 ? { focus } : {}),
+      ...(tableFocus !== undefined && tableFocus >= 0 ? { tableFocus } : {}), ...(hidden ? { hidden: true as const } : {}),
+    });
+  }
+
   function request(tree: TreeModel, m: Exclude<ToWorker, { t: "load" }>): void {
     const at = (t: CopyTarget): [Seg[], unknown] => ("index" in t ? [tree.pathOf(t.index), tree.valueAt(t.index)] : valueAt(t.path, t.col));
     switch (m.t) {
@@ -109,7 +212,10 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
       }
       case "query":
         try {
-          const hits = m.mode === "jsonpath" ? runJsonPath(root, m.q) : search(root, m.q, m.mode === "regex" ? { regex: true } : {});
+          query = null;
+          const opts = m.mode === "regex" ? { regex: true } : {};
+          const hits = m.mode === "jsonpath" ? runJsonPath(root, m.q) : search(root, m.q, opts);
+          if (m.mode !== "jsonpath") query = { req: m.req, q: m.q, opts, hits };
           post({ t: "results", req: m.req, hits });
         } catch (e) {
           post({ t: "queryError", req: m.req, message: e instanceof Error ? e.message : String(e) });
@@ -161,7 +267,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
           if (m.line === undefined || !lineKeys || m.path.length !== 1) throw e;
           v = invalidLine(m.line, m.json, (e as Error).message);
         }
-        const key = m.path[m.path.length - 1];
+        const key = m.path[m.path.length - 1], old = valueAt(m.path)[1];
         let focus = -1;
         if (!m.path.length) { root = v; tree = new TreeModel(root, { lineKeys }); }
         else {
@@ -170,10 +276,19 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
           (parent as Record<Seg, unknown>)[key] = v;
           focus = tree.replace(m.path, v);
         }
-        // The table keeps its columns (the webview's headers); its rows and sort/filter order are read again.
-        if (table) { const a = valueAt(table.path)[1]; if (Array.isArray(a)) table.arr = a; }
-        view = null;
-        post(focus < 0 ? { t: "changed", total: tree.length } : { t: "changed", total: tree.length, focus });
+        let tableFocus: number | undefined;
+        if (table && m.path.length > table.path.length && startsWith(m.path, table.path)) tableFocus = rowChanged(m.path);
+        else if (table) {
+          // The table itself or a container above it: its columns stay (the webview's headers); rows and order are read again.
+          const a = valueAt(table.path)[1]; if (Array.isArray(a)) table.arr = a;
+          view = null;
+        }
+        hitsChanged({ k: "set", path: m.path, old, value: v });
+        post({ t: "changed", total: tree.length, ...(focus >= 0 ? { focus } : {}), ...(tableFocus !== undefined && tableFocus >= 0 ? { tableFocus } : {}) });
+        break;
+      }
+      case "apply": {
+        apply(tree, m.op);
         break;
       }
       case "table": {
@@ -188,7 +303,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
       case "tableRows": {
         if (!table) break;
         const key = JSON.stringify([m.sort, m.filters]);
-        if (view?.key !== key) view = { key, idx: tableView(table.arr, table.cols, m.sort, m.filters) };
+        if (view?.key !== key) view = { key, idx: tableView(table.arr, table.cols, m.sort, m.filters), sort: m.sort, filters: m.filters };
         const { arr, cols } = table;
         const sourceIndex = view.idx.slice(Math.max(0, m.start), Math.max(0, m.end));
         post({

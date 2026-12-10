@@ -166,10 +166,12 @@ export class TreeModel {
         this.toggle(at, true);
         from = at + 1;
       }
-      const d = p, want = String(path[p]);
+      const d = p, seg = path[p], want = String(seg);
       let i = from;
       for (; i < this.entries.length && this.entries[i].depth >= d; i++) {
-        if (this.entries[i].depth === d && String(this.entries[i].seg) === want) break;
+        const e = this.entries[i];
+        // Same type: compare as is (String() on every row is slow on a 1M-row list); "1" and 1 still match.
+        if (e.depth === d && (typeof e.seg === typeof seg ? e.seg === seg : String(e.seg) === want)) break;
       }
       if (i >= this.entries.length || this.entries[i].depth !== d) return -1;
       at = i;

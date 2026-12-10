@@ -83,21 +83,25 @@ export function tableView(arr: unknown[], cols: string[], sort: Sort, filters: R
  * again: the same order tableView gives (sort order, then element index).
  */
 
-/** Element `i` was removed: it leaves the view, later elements' indexes go down by one. */
+/** Element `i` was removed: it leaves the view, later elements' indexes go down by one. Changes `idx` in place. */
 export function viewRemove(idx: number[], i: number): number[] {
-  const out: number[] = [];
-  for (const j of idx) if (j !== i) out.push(j > i ? j - 1 : j);
-  return out;
+  let w = 0;
+  for (let r = 0; r < idx.length; r++) { const j = idx[r]; if (j !== i) idx[w++] = j > i ? j - 1 : j; }
+  idx.length = w;
+  return idx;
 }
 
-/** Element `i` was inserted (arr has it): later indexes go up by one, and it is placed if it passes the filters (at: its position, -1 if filtered out). */
+/** Element `i` was inserted (arr has it; changes `idx` in place): later indexes go up by one, and it is placed if it passes the filters (at: its position, -1 if filtered out). */
 export function viewInsert(idx: number[], i: number, arr: unknown[], cols: string[], sort: Sort, filters: Record<string, string>): { idx: number[]; at: number } {
-  return place(idx.map((j) => (j >= i ? j + 1 : j)), i, arr, cols, sort, filters);
+  for (let r = 0; r < idx.length; r++) if (idx[r] >= i) idx[r]++;
+  return place(idx, i, arr, cols, sort, filters);
 }
 
-/** Element `i` changed: placed again by the sort and filters. */
+/** Element `i` changed: placed again by the sort and filters (changes `idx` in place). */
 export function viewUpdate(idx: number[], i: number, arr: unknown[], cols: string[], sort: Sort, filters: Record<string, string>): { idx: number[]; at: number } {
-  return place(idx.filter((j) => j !== i), i, arr, cols, sort, filters);
+  const was = idx.indexOf(i);
+  if (was >= 0) idx.splice(was, 1);
+  return place(idx, i, arr, cols, sort, filters);
 }
 
 function place(idx: number[], i: number, arr: unknown[], cols: string[], sort: Sort, filters: Record<string, string>): { idx: number[]; at: number } {

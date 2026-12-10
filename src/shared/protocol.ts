@@ -1,4 +1,5 @@
 // Types only: the extension host imports this type-only (ruling R7).
+import type { TreeOp } from "../core/ops";
 import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueType } from "../core/types";
 
 export type ToWorker =
@@ -15,6 +16,8 @@ export type ToWorker =
   | ({ t: "open" } & CopyTarget) // the whole value, in an editor tab
   // The file now has `json` at `path`: update the tree. `line`: a whole JSONL line (1-based), which may be invalid (an undo).
   | { t: "edit"; path: Seg[]; json: string; line?: number }
+  // The file had a structural change (delete, rename, add, or its undo): update the data, tree, table and search hits.
+  | { t: "apply"; op: TreeOp }
   | { t: "table"; path: Seg[] } // [] = root
   | { t: "tableRows"; req: number; start: number; end: number; sort: { col: string; dir: 1 | -1 } | null; filters: Record<string, string> };
 export type FromWorker =
@@ -23,12 +26,14 @@ export type FromWorker =
   | { t: "rows"; req: number; start: number; rows: Row[]; total: number }
   | { t: "ancestors"; req: number; rows: Row[] } // root-first ancestors, then the row itself
   | { t: "warn"; message: string }
-  | { t: "changed"; total: number; focus?: number }
+  // `tableFocus`: the open table's selected row (view position) after an apply; `hidden`: an added row is filtered out.
+  | { t: "changed"; total: number; focus?: number; tableFocus?: number; hidden?: true }
   | { t: "results"; req: number; hits: HitList } | { t: "queryError"; req: number; message: string }
   | { t: "copyText"; text: string }
   | { t: "value"; req: number; path: Seg[]; shown: Shown | null } // null: nothing there (e.g. a table cell without that key)
   | { t: "openText"; text: string; json: boolean }
-  | { t: "tableMeta"; path: Seg[]; columns: string[]; count: number }
+  // `keep`: the same table after a change (new path or columns): keep its sort, filters and selection.
+  | { t: "tableMeta"; path: Seg[]; columns: string[]; count: number; keep?: true }
   | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; types: (ValueType | "")[][]; sourceIndex: number[] };
 // host <-> webview
 // `keep`: the file changed on disk; reload it keeping the view, selection, table state and search.
