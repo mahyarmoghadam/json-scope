@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0 — 2026-12-10
+
+- **Go to Path.** `Ctrl+G` in a JSON Scope editor (or **Go to Path** in the Command Palette): type or paste a path and the tree opens at its value. Accepts `$.orders[3].customer` and `$['a b']` (Copy Path), `data.orders[3]` (Copy JS Path), `orders[3].customer`, `orders.3.customer` and JSON Pointers such as `/orders/3/customer`. The box offers the last path again.
+- A path that does not exist goes as far as it can and says what is missing (`$.orders has 2 items: no [5]`).
+- `data.x` is read from the root first (Copy JS Path), then as a top-level `"data"` key, as API responses often have.
+
 ## 0.9.0 — 2026-12-10
 
 - **Search matches in the tree.** While a search has results, the matched text is highlighted in the tree's keys and values, and matching rows carry a bar on the left (JSONPath matches too).
