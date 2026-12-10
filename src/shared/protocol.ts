@@ -27,7 +27,8 @@ export type FromWorker =
   | { t: "ancestors"; req: number; rows: Row[] } // root-first ancestors, then the row itself
   | { t: "warn"; message: string }
   // `tableFocus`: the open table's selected row (view position) after an apply; `hidden`: an added row is filtered out.
-  | { t: "changed"; total: number; focus?: number; tableFocus?: number; hidden?: true }
+  // `applied`: the answer to an `apply` (the webview's one-operation-at-a-time gate waits for it).
+  | { t: "changed"; total: number; focus?: number; tableFocus?: number; hidden?: true; applied?: true }
   | { t: "results"; req: number; hits: HitList } | { t: "queryError"; req: number; message: string }
   | { t: "copyText"; text: string }
   | { t: "value"; req: number; path: Seg[]; shown: Shown | null } // null: nothing there (e.g. a table cell without that key)
@@ -39,9 +40,23 @@ export type FromWorker =
 // `keep`: the file changed on disk; reload it keeping the view, selection, table state and search.
 export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table"; keep?: true } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
   // `undo`: from undo/redo, so an editor open in the webview stays open. `line`: a whole JSONL line (see ToWorker edit).
-  | { t: "edited"; path: Seg[]; json: string; undo?: true; line?: number } | { t: "editError"; message: string };
+  // `op`: a structural change (delete, rename, add, or its undo/redo) for the worker to apply; `path`, `json` then unused.
+  | { t: "edited"; path: Seg[]; json: string; undo?: true; line?: number; op?: TreeOp } | { t: "editError"; message: string }
+  // From the context menu (the `data-vscode-context` of the row it was opened on); `opDone`: an operation was cancelled or refused.
+  | { t: "opRequest"; op: OpName; ctx: OpContext } | { t: "opDone" };
+export type OpName = "delete" | "renameKey" | "addProperty" | "addItem" | "addTop" | "deleteRow" | "addRow";
+/** The node an operation is on (addProperty/addItem/addTop/addRow: the container). `cols`: the table's columns (addRow). */
+export type OpTarget = { path: Seg[]; type: ValueType; key: Seg | null; cols?: string[] };
+/**
+ * What rows, results and table rows put in `data-vscode-context` for the menu's `when` clauses and commands.
+ * `member`: an object member (Rename); `top`: a top-level node (Add at Top Level); `v`: the webview's `version` when drawn.
+ */
+export type OpContext = {
+  webviewSection: string; index?: number; path: Seg[]; nodeType: ValueType; member: boolean; top: boolean; canDelete: boolean;
+  rootType: "object" | "array"; v: number; cols?: string[];
+};
 export type CopyWhat = "path" | "jspath" | "value" | "key";
 /** A tree row by index; or a value by path (search result), optionally a table cell's column of the element there. */
 export type CopyTarget = { index: number } | { path: Seg[]; col?: string };
-export type FromWebview = { t: "ready" } | { t: "copy"; text: string } | { t: "openText"; text: string; json: boolean } | { t: "edit"; path: Seg[]; json: string } | { t: "openAsText"; line?: number; column?: number } | { t: "stats"; stats: Stats } | { t: "warn"; message: string }
+export type FromWebview = { t: "ready" } | { t: "op"; op: OpName; target: OpTarget } | { t: "copy"; text: string } | { t: "openText"; text: string; json: boolean } | { t: "edit"; path: Seg[]; json: string } | { t: "openAsText"; line?: number; column?: number } | { t: "stats"; stats: Stats } | { t: "warn"; message: string }
   | { t: "save" }; // Ctrl+S in an open editor, after its edit was applied

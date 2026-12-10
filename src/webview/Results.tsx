@@ -1,7 +1,7 @@
 import { useEffect } from "preact/hooks";
 import type { HitList } from "../core/types";
 import { countText, matchParts } from "./query";
-import { hitPattern, hits, rerun, resultSel as sel, reveal, searching } from "./state";
+import { hitPattern, hits, nodeContext, opKey, rerun, resultSel as sel, reveal, searching, version } from "./state";
 
 const marked = (text: string, re: RegExp | null) =>
   matchParts(text, re).map((p, i) => (p.hit ? <mark key={i}>{p.text}</mark> : p.text));
@@ -12,6 +12,7 @@ let shown: HitList | null = null;
 
 export function Results() {
   const list = hits.value, items = list?.items ?? [], re = hitPattern.value;
+  void version.value; // the menu context carries it
   const cur = Math.min(sel.value, Math.max(0, items.length - 1));
   const { ref, focusPending, onScroll, start, end, page } = useViewport(items.length, cur);
 
@@ -32,6 +33,7 @@ export function Results() {
   const onKeyDown = (e: KeyboardEvent) => {
     const all = hits.peek()?.items ?? [], s = Math.min(sel.peek(), all.length - 1);
     if (e.key === "Enter" && all[s]) { e.preventDefault(); return reveal(all[s].path); }
+    if (all[s] && opKey(e, all[s].path, all[s].type, false)) return;
     const a = keyAction(e.key, undefined), i = a && moveIndex(a, s, page, all.length);
     if (i === null || i < 0) return;
     e.preventDefault();
@@ -46,7 +48,7 @@ export function Results() {
       <div key={i} role="option" data-index={i} class="row result" tabIndex={i === cur ? 0 : -1}
         aria-selected={i === cur} aria-posinset={i + 1} aria-setsize={items.length}
         // Read by VS Code's webview/context menu (package.json) and passed to the jsonScope.copy* commands.
-        data-vscode-context={JSON.stringify({ webviewSection: "row", path: h.path, hasKey: h.path.length > 0, preventDefaultContextMenuItems: true })}
+        data-vscode-context={JSON.stringify({ webviewSection: "row", hasKey: h.path.length > 0, ...nodeContext(h.path, h.type), preventDefaultContextMenuItems: true })}
         onContextMenu={() => { sel.value = i; }}
         // Click selects (the value panel shows it, arrow keys move on); the icon, double-click or Enter shows it in the tree.
         onClick={() => { sel.value = i; }} onDblClick={() => reveal(h.path)}>

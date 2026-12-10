@@ -1,6 +1,6 @@
 import { useEffect } from "preact/hooks";
 import type { Row } from "../core/types";
-import { deepExpand, hits, requestWindow, rowCache, select, selected, selectParent, toggle, toWorker, total, version, view } from "./state";
+import { deepExpand, hits, nodeContext, opKey, requestWindow, rowCache, select, selected, selectParent, toggle, toWorker, total, version, view } from "./state";
 import { useViewport } from "./viewport";
 import { keyAction, ROW_H } from "./virtual";
 
@@ -17,7 +17,7 @@ function treeRow(row: Row, sel: boolean, pos?: number, size?: number) {
       aria-posinset={pos} aria-setsize={size}
       style={{ paddingLeft: `${row.depth * INDENT}px`, "--depth": row.depth }}
       // Read by VS Code's webview/context menu (package.json) and passed to the jsonScope.copy* commands.
-      data-vscode-context={JSON.stringify({ webviewSection: "row", index: row.index, hasKey: row.key !== null, preventDefaultContextMenuItems: true })}
+      data-vscode-context={JSON.stringify({ webviewSection: "row", index: row.index, hasKey: row.key !== null, ...nodeContext(row.path, row.type), preventDefaultContextMenuItems: true })}
       onContextMenu={() => select(row.index)}
       onClick={() => select(row.index)} onDblClick={() => row.childCount > 0 && toggle(row.index, !row.expanded)}
     >
@@ -44,7 +44,9 @@ export function Tree() {
     if (e.key === "Escape" && hits.peek()) { e.preventDefault(); view.value = "results"; return; }
     const key = e.ctrlKey || e.metaKey ? `Mod+${e.key.toLowerCase()}` : e.key;
     // Read live values, not this render's closure: keys can arrive before the next render.
-    const sel = selected.peek(), row = rowCache.peek().get(sel), a = keyAction(key, row);
+    const sel = selected.peek(), row = rowCache.peek().get(sel);
+    if (row && opKey(e, row.path, row.type, true)) return;
+    const a = keyAction(key, row);
     if (!a) return;
     e.preventDefault();
     // Only selection moves pull focus along; otherwise the deep-expand confirm bar would lose its focus.

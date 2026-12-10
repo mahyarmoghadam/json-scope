@@ -1,7 +1,8 @@
 import { batch, effect, signal, untracked } from "@preact/signals";
 import { jsonError, minifyJson } from "../core/edit";
 import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueType } from "../core/types";
-import type { CopyTarget, FromWebview, FromWorker, ToWebview, ToWorker } from "../shared/protocol";
+import { shiftPath, type TreeOp } from "../core/ops";
+import type { CopyTarget, FromWebview, FromWorker, OpContext, OpName, OpTarget, ToWebview, ToWorker } from "../shared/protocol";
 import { matchPattern, type Sort } from "./query";
 
 export interface Crumb { index: number; row: Row }
@@ -187,6 +188,9 @@ export function onHost(m: ToWebview): void {
   } else if (m.t === "tooLarge") tooLarge.value = m.bytes;
   else if (m.t === "error") fail(m.message);
   else if (m.t === "copyRow") toWorker({ ...m, t: "copy" });
+  else if (m.t === "edited" && m.op) applied(m.op);
+  else if (m.t === "opDone") opBusy = false;
+  else if (m.t === "opRequest") opFromMenu(m.op, m.ctx);
   else if (m.t === "edited") {
     // An undo/redo leaves an open editor (and what is typed in it) alone; an applied edit closes it.
     if (!m.undo) {
@@ -194,6 +198,7 @@ export function onHost(m: ToWebview): void {
       if (saveAfter) { saveAfter = false; toHost({ t: "save" }); }
     }
     toWorker({ t: "edit", path: m.path, json: m.json, line: m.line });
+    resultsChanged();
   } else if (m.t === "editError") {
     saveAfter = false;
     const e = panelEdit.peek();
@@ -244,7 +249,10 @@ function onWorker(m: FromWorker): void {
       return resolve?.(m.rows);
     }
     case "changed":
+      if (m.applied) opBusy = false;
+      if (m.hidden) showNote("The new row is hidden by a filter.");
       return batch(() => {
+        if (m.tableFocus !== undefined) tableSel.value = m.tableFocus;
         total.value = m.total;
         rowCache.value = new Map();
         version.value++;
@@ -272,7 +280,7 @@ function onWorker(m: FromWorker): void {
         // The worker replaced (or dropped) its table, so ours is stale. View first: Table reads table.value!.
         return batch(() => { view.value = "tree"; table.value = null; });
       }
-      if (kept) {
+      if (kept || m.keep) {
         // A reload: same table with its sort, filters and selection; only the columns and rows are read again.
         return batch(() => { table.value = { path: m.path, columns: m.columns }; tableCount.value = m.count; tableCache.value = new Map(); });
       }
@@ -296,6 +304,80 @@ function onWorker(m: FromWorker): void {
   }
 }
 
+/** An operation was sent to the host and has not come back (applied by the worker, cancelled or refused). */
+let opBusy = false;
+/** The JSONPath results are out of date: they re-run when the results are shown again. */
+let stale = false;
+
+/** Ask the host for a structural operation; ignored while one is under way, or if `v` (when the menu was drawn) is old. */
+export function requestOp(op: OpName, target: OpTarget, v?: number): void {
+  if (opBusy || (v !== undefined && v !== version.peek())) return;
+  opBusy = true;
+  toHost({ t: "op", op, target });
+}
+
+const rootTypeOf = (path: Seg[], type: ValueType): "object" | "array" =>
+  kind.peek() === "jsonl" || typeof path[0] === "number" || (!path.length && type === "array") ? "array" : "object";
+
+/** The menu context of a node (tree row or search result): what the menu's `when` clauses and commands read. */
+export function nodeContext(path: Seg[], type: ValueType): Omit<OpContext, "webviewSection"> {
+  return {
+    path, nodeType: type, member: typeof path[path.length - 1] === "string", top: path.length === 1, canDelete: path.length > 0,
+    rootType: rootTypeOf(path, type), v: version.peek(),
+  };
+}
+
+/**
+ * Delete, F2 (`rename`: the tree only; F2 in the table edits a cell) and Insert on a node; true if the key was one of
+ * them. Insert on a leaf adds to its parent.
+ */
+export function opKey(e: KeyboardEvent, path: Seg[], type: ValueType, rename: boolean): boolean {
+  if (e.ctrlKey || e.metaKey || e.altKey || (e.target as HTMLElement | null)?.closest?.("input, textarea")) return false;
+  const last = path[path.length - 1];
+  if (e.key === "Delete") { if (path.length) requestOp("delete", { path, type, key: last }); }
+  else if (e.key === "F2" && rename) { if (typeof last === "string") requestOp("renameKey", { path, type, key: last }); }
+  else if (e.key !== "Insert") return false;
+  else if (type === "object" || type === "array") requestOp(type === "object" ? "addProperty" : "addItem", { path, type, key: last ?? null });
+  else if (path.length === 1) requestOp("addTop", { path: [], type: rootTypeOf(path, type), key: null });
+  else if (path.length > 1) {
+    const parent = path.slice(0, -1), object = typeof last === "string";
+    requestOp(object ? "addProperty" : "addItem", { path: parent, type: object ? "object" : "array", key: parent[parent.length - 1] });
+  }
+  e.preventDefault();
+  return true;
+}
+
+function opFromMenu(op: OpName, ctx: OpContext): void {
+  const last = (p: typeof ctx.path) => (p.length ? p[p.length - 1] : null);
+  const target: OpTarget =
+    op === "addTop" ? { path: [], type: ctx.rootType, key: null }
+    : op === "addRow" ? { path: ctx.path.slice(0, -1), type: "array", key: last(ctx.path.slice(0, -1)), ...(ctx.cols ? { cols: ctx.cols } : {}) }
+    : { path: ctx.path, type: ctx.nodeType, key: last(ctx.path) };
+  requestOp(op, target, ctx.v);
+}
+
+/** The host changed the file's structure (an operation, or its undo/redo): the worker applies it; open editors follow their node. */
+function applied(op: TreeOp): void {
+  toWorker({ t: "apply", op });
+  const e = panelEdit.peek();
+  if (e) {
+    const p = shiftPath(e.path, op);
+    if (p === null) { panelEdit.value = null; showNote("The value you were editing was deleted."); }
+    // A table cell editor sits on a view row that may have moved: it closes, as when sorting.
+    else if (p !== e.path && p.some((s, i) => s !== e.path[i])) panelEdit.value = e.cell?.in === "table" ? null : { ...e, path: p };
+  }
+  resultsChanged();
+}
+
+/** The data changed: text-search hits come updated from the worker (keep the selected one); JSONPath runs again. */
+function resultsChanged(): void {
+  if (!lastQuery || !hits.peek()) return;
+  if (lastQuery.mode !== "jsonpath") { rerun.keepSelection = true; return; }
+  if (view.peek() === "results") rerunQuery(); else stale = true;
+}
+
+effect(() => { if (view.value === "results" && stale) { stale = false; untracked(rerunQuery); } });
+
 let noteTimer: ReturnType<typeof setTimeout> | undefined;
 export function showNote(text: string): void {
   note.value = text;
@@ -313,7 +395,6 @@ export function runQuery(q: string): void {
   toWorker({ t: "query", req: queryReq, mode: queryMode.peek(), q });
 }
 
-/** Drop the results (and any answer still on its way); the results view falls back to the tree. */
 /** After a reload: the last query again, on the new content, without switching views. Nothing when no results are shown. */
 export function rerunQuery(): void {
   if (!lastQuery || !hits.peek()) return;
@@ -323,8 +404,10 @@ export function rerunQuery(): void {
   toWorker({ t: "query", req: queryReq, mode: lastQuery.mode, q: lastQuery.q });
 }
 
+/** Drop the results (and any answer still on its way); the results view falls back to the tree. */
 export function clearQuery(): void {
   lastQuery = null;
+  stale = false;
   queryReq = ++nextReq;
   batch(() => {
     hits.value = null;

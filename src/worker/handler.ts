@@ -185,7 +185,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
     }
     hitsChanged({ op, value: r.value });
     post({
-      t: "changed", total: tree.length, ...(focus >= 0 ? { focus } : {}),
+      t: "changed", applied: true, total: tree.length, ...(focus >= 0 ? { focus } : {}),
       ...(tableFocus !== undefined && tableFocus >= 0 ? { tableFocus } : {}), ...(hidden ? { hidden: true as const } : {}),
     });
   }

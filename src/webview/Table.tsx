@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { ariaSort, clampWidth, debounce, invalidLineError, isSaveKey, nextSort } from "./query";
-import { kind, panelEdit, requestTableWindow, reveal, saveEdit, startCellEdit, table, tableCache, tableCol, tableCount, tableFilters, tableSel as sel, tableSort, version, type PanelEdit } from "./state";
+import { kind, nodeContext, panelEdit, requestOp, requestTableWindow, reveal, saveEdit, startCellEdit, table, tableCache, tableCol, tableCount, tableFilters, tableSel as sel, tableSort, version, type PanelEdit } from "./state";
 import { useViewport } from "./viewport";
 import { keyAction, moveIndex, ROW_H } from "./virtual";
 
@@ -73,6 +73,9 @@ export function Table() {
     const n = tableCount.peek(), s = Math.min(sel.peek(), n - 1), row = tableCache.peek().get(s);
     if (e.key === "Enter" && row) { e.preventDefault(); return reveal(table.peek()!.path.concat(row.source)); }
     if (e.key === "F2" && row) { e.preventDefault(); return startCellEdit(s, tableCol.peek() ?? table.peek()!.columns[0]); }
+    const tp = table.peek()!.path, cols = table.peek()!.columns;
+    if (e.key === "Delete" && row) { e.preventDefault(); return requestOp("deleteRow", { path: tp.concat(row.source), type: "object", key: row.source }); }
+    if (e.key === "Insert") { e.preventDefault(); return requestOp("addRow", { path: tp, type: "array", key: tp[tp.length - 1] ?? null, cols }); }
     const a = keyAction(e.key, undefined), i = a && moveIndex(a, s, page, n);
     if (i === null || i < 0) return;
     e.preventDefault();
@@ -87,7 +90,7 @@ export function Table() {
       <div key={i} role="row" data-index={i} class={`row trow${i % 2 ? " odd" : ""}${bad !== null ? " bad" : ""}`} aria-rowindex={i + 3}
         aria-selected={i === cur} tabIndex={i === cur ? 0 : -1} title={bad ?? undefined}
         // Read by VS Code's webview/context menu; each cell adds its column (VS Code merges the two).
-        data-vscode-context={r && JSON.stringify({ webviewSection: "row", path: t.path.concat(r.source), hasKey: true, preventDefaultContextMenuItems: true })}
+        data-vscode-context={r && JSON.stringify({ webviewSection: "row", hasKey: true, ...nodeContext(t.path.concat(r.source), r.types.length ? "object" : "null"), tableRow: true, cols: t.columns, preventDefaultContextMenuItems: true })}
         onContextMenu={() => { sel.value = i; }}
         onClick={() => { sel.value = i; }}>
         {t.columns.map((c, k) => (

@@ -1,7 +1,10 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import type { FromWebview } from "../../src/shared/protocol";
+import type { TreeOp } from "../../src/core/ops";
+import type { Seg } from "../../src/core/types";
+import type { FromWebview, OpTarget, ToWorker } from "../../src/shared/protocol";
 import { isSaveKey, isUndoRedoKey } from "../../src/webview/query";
 import {
+  attachWorker, clearQuery, queryMode, requestOp, rerun, version,
   error, hits, note, onHost, onWorkerMessage, panelEdit, resultSel, runQuery, saveEdit, searching, selected, setHost, stats, table, tableCol,
   tableFilters, tableSel, tableSort, tooLarge, view, type PanelEdit,
 } from "../../src/webview/state";
@@ -149,5 +152,114 @@ describe("a reload keeps the place", () => {
     expect(table.value).toBeNull();
     expect(hits.value).toBeNull();
     expect(panelEdit.value).toBeNull();
+  });
+});
+
+describe("structural operations", () => {
+  const toW: ToWorker[] = [];
+  attachWorker({ postMessage: (m: ToWorker) => toW.push(m) } as unknown as Worker);
+  const ops = () => sent.filter((m) => m.t === "op");
+  const target: OpTarget = { path: ["a", 1], type: "number", key: 1 };
+  const remove = (path: Seg[], id = 1): TreeOp => ({ k: "remove", path, id });
+  const edited = (op: TreeOp, undo?: true) => onHost({ t: "edited", path: [], json: "", op, ...(undo ? { undo } : {}) });
+  beforeEach(() => { onHost({ t: "opDone" }); sent.length = 0; toW.length = 0; });
+
+  test("one operation at a time", () => {
+    requestOp("delete", target);
+    requestOp("delete", target);
+    expect(ops()).toEqual([{ t: "op", op: "delete", target }]);
+    edited(remove(["a", 1]));
+    requestOp("delete", target);
+    expect(ops()).toHaveLength(1); // the worker has not applied it yet
+    onWorkerMessage({ t: "changed", total: 3, focus: 1 }); // a toggle's answer, still not the operation's
+    requestOp("delete", target);
+    expect(ops()).toHaveLength(1);
+    onWorkerMessage({ t: "changed", total: 3, focus: 1, applied: true });
+    requestOp("delete", target);
+    expect(ops()).toHaveLength(2);
+    onHost({ t: "opDone" }); // cancelled or refused
+    requestOp("delete", target);
+    expect(ops()).toHaveLength(3);
+  });
+
+  test("a stale menu request is ignored", () => {
+    const ctx = { webviewSection: "row", path: ["a", 1] as Seg[], nodeType: "number", member: false, top: false, canDelete: true, rootType: "object" } as const;
+    onHost({ t: "opRequest", op: "delete", ctx: { ...ctx, v: version.value - 1 } });
+    expect(ops()).toEqual([]);
+    onHost({ t: "opRequest", op: "delete", ctx: { ...ctx, v: version.value } });
+    expect(ops()).toEqual([{ t: "op", op: "delete", target: { path: ["a", 1], type: "number", key: 1 } }]);
+  });
+
+  test("the menu's Add at Top Level and Add Row aim at the root and the table", () => {
+    onHost({ t: "opRequest", op: "addTop", ctx: { webviewSection: "row", path: ["a"], nodeType: "string", member: true, top: true, canDelete: true, rootType: "object", v: version.value } });
+    onHost({ t: "opDone" });
+    onHost({ t: "opRequest", op: "addRow", ctx: { webviewSection: "row", path: ["users", 4], nodeType: "object", member: false, top: false, canDelete: true, rootType: "object", cols: ["id"], v: version.value } });
+    expect(ops()).toEqual([
+      { t: "op", op: "addTop", target: { path: [], type: "object", key: null } },
+      { t: "op", op: "addRow", target: { path: ["users"], type: "array", key: "users", cols: ["id"] } },
+    ]);
+  });
+
+  test("edited with op goes to the worker as apply", () => {
+    const op = remove(["x"]);
+    edited(op);
+    expect(toW).toContainEqual({ t: "apply", op });
+    expect(toW.some((m) => m.t === "edit")).toBe(false);
+  });
+
+  test("editor under a removed node closes; a shifted one follows its node", () => {
+    panelEdit.value = { path: ["a", 1], text: "1", mode: "json", embedded: false, saving: false, error: null, cell: null };
+    edited(remove(["a", 0]));
+    expect(panelEdit.value?.path).toEqual(["a", 0]);
+    edited({ k: "rename", parent: [], from: "a", to: "b" }, true);
+    expect(panelEdit.value?.path).toEqual(["b", 0]);
+    edited(remove(["b", 0]));
+    expect(panelEdit.value).toBeNull();
+    expect(note.value).toBe("The value you were editing was deleted.");
+  });
+
+  test("jsonpath results re-run after an op only when shown", () => {
+    queryMode.value = "jsonpath";
+    runQuery("$.a[*]");
+    onWorkerMessage({ t: "results", req: (toW[toW.length - 1] as { req: number }).req, hits: { items: [], total: 0, capped: false } });
+    toW.length = 0;
+    edited(remove(["a", 0]));
+    expect(toW.filter((m) => m.t === "query")).toHaveLength(1);
+    view.value = "tree";
+    toW.length = 0;
+    edited(remove(["a", 0]));
+    expect(toW.filter((m) => m.t === "query")).toHaveLength(0);
+    view.value = "results";
+    expect(toW.filter((m) => m.t === "query")).toHaveLength(1);
+    queryMode.value = "search";
+    clearQuery();
+  });
+
+  test("text search hits updated by the worker keep the selected result", () => {
+    runQuery("ada");
+    onWorkerMessage({ t: "results", req: (toW[toW.length - 1] as { req: number }).req, hits: { items: [], total: 0, capped: false } });
+    rerun.keepSelection = false;
+    edited(remove(["a", 0]));
+    expect(rerun.keepSelection).toBe(true);
+    expect(toW.filter((m) => m.t === "query")).toHaveLength(1); // only runQuery's: the worker updates text hits itself
+    clearQuery();
+  });
+
+  test("table focus and hidden note", () => {
+    onWorkerMessage({ t: "changed", total: 3, tableFocus: 7, applied: true });
+    expect(tableSel.value).toBe(7);
+    onWorkerMessage({ t: "changed", total: 3, hidden: true, applied: true });
+    expect(note.value).toBe("The new row is hidden by a filter.");
+  });
+
+  test("a table that changed path or columns keeps its sort and filters", () => {
+    table.value = { path: ["users"], columns: ["a"] };
+    tableSort.value = { col: "a", dir: 1 };
+    tableFilters.value = { a: "x" };
+    view.value = "table";
+    onWorkerMessage({ t: "tableMeta", path: ["people"], columns: ["a", "b"], count: 3, keep: true });
+    expect(table.value).toEqual({ path: ["people"], columns: ["a", "b"] });
+    expect(tableSort.value).toEqual({ col: "a", dir: 1 });
+    expect(tableFilters.value).toEqual({ a: "x" });
   });
 });
