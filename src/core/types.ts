@@ -7,8 +7,8 @@ export type ParseResult =
   | { ok: true; root: unknown; stats: Stats }
   | { ok: false; error: ExplainedError; stats: Stats };
 export type ValueType = "object" | "array" | "string" | "number" | "boolean" | "null" | "invalid";
-export interface Row { index: number; depth: number; key: Seg | null; type: ValueType; preview: string; childCount: number; expanded: boolean }
-export interface Hit { path: Seg[]; pathText: string; key: Seg | null; snippet: string }
+export interface Row { index: number; depth: number; key: Seg | null; path: Seg[]; type: ValueType; preview: string; childCount: number; expanded: boolean }
+export interface Hit { path: Seg[]; pathText: string; key: Seg | null; snippet: string; type: ValueType }
 export interface HitList { items: Hit[]; total: number; capped: boolean }
 /** The first rows of an array, as the value panel's table shows them; `total`: the array's length. */
 export interface PanelTable { columns: string[]; rows: string[][]; types: (ValueType | "")[][]; total: number }

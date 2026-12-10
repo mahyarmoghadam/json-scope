@@ -1,4 +1,7 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { applyOp, opPath, type TreeOp } from "../../src/core/ops";
+import { updateHits } from "../../src/core/search";
+import type { Seg } from "../../src/core/types";
 import { invalidLines } from "../../src/core/parse";
 import { search } from "../../src/core/search";
 
@@ -36,4 +39,66 @@ test("an invalid JSONL line is one leaf matched by its raw text", () => {
   expect(search([line], "oops", {}).items.map(h => h.pathText)).toEqual(["$[0]"]);
   expect(search([line], "error", {}).total).toBe(0);
   expect(search([line], "token", {}).total).toBe(0);
+});
+
+describe("updateHits equals a fresh search", () => {
+  const make = () => ({
+    users: [{ name: "Ada", role: "admin" }, { name: "Bob", role: "user" }, { name: "Cy", tags: ["admin", "x"] }],
+    admin: true, meta: { note: "ad hoc" },
+  });
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const at = (d: unknown, p: Seg[]): any => p.reduce<unknown>((v, s) => (v as Record<Seg, unknown>)[s], d);
+  const queries: [string, { regex?: boolean; limit?: number }][] = [["ad", {}], ["^(admin|name)$", { regex: true }], ["ad", { limit: 2 }], ["o", { limit: 3 }]];
+
+  function check(op: TreeOp) {
+    for (const [q, opts] of queries) {
+      const root = make(), hits = search(root, q, opts);
+      const removed = op.k === "remove" ? at(root, op.path) : undefined;
+      const r = applyOp(root, op, new Map(), (j) => JSON.parse(j));
+      const upd = updateHits(hits, { op, value: op.k === "remove" ? removed : at(r.root, opPath(op)) }, r.root, q, opts);
+      const fresh = search(r.root, q, opts);
+      expect(upd.total).toBe(fresh.total);
+      // capped = not every match is listed (true for a list that came up short, as below).
+      expect(upd.capped).toBe(upd.total > upd.items.length);
+      if (!opts.limit) expect(upd.capped).toBe(fresh.capped);
+      // A capped list may come up short after a removal (the next hidden hits are not known): a prefix of the fresh one.
+      expect(upd.items).toEqual(fresh.items.slice(0, upd.items.length));
+      if (!opts.limit) expect(upd.items).toEqual(fresh.items);
+    }
+  }
+
+  test("remove", () => {
+    check({ k: "remove", path: ["users", 0], id: 1 });
+    check({ k: "remove", path: ["users", 2, "tags", 0], id: 1 });
+    check({ k: "remove", path: ["admin"], id: 1 });
+    check({ k: "remove", path: ["meta", "note"], id: 1 });
+  });
+
+  test("insert", () => {
+    check({ k: "insert", parent: ["users"], index: 1, json: '{"name":"Adam"}' });
+    check({ k: "insert", parent: ["users"], index: 3, json: '"bad"' });
+    check({ k: "insert", parent: [], index: 0, key: "address", json: "1" });
+    check({ k: "insert", parent: ["meta"], index: 1, key: "zz", json: '"ad"' });
+  });
+
+  test("rename: a key that starts or stops matching", () => {
+    check({ k: "rename", parent: [], from: "admin", to: "isRoot" });
+    check({ k: "rename", parent: [], from: "meta", to: "admin2" });
+    check({ k: "rename", parent: ["users", 1], from: "role", to: "address" });
+  });
+
+  test("set: a value edit", () => {
+    for (const [q, opts] of queries) {
+      const root = make(), hits = search(root, q, opts), old = root.users[1];
+      root.users[1] = { name: "Adele", role: "admin" } as never;
+      const upd = updateHits(hits, { k: "set", path: ["users", 1], old, value: root.users[1] }, root, q, opts);
+      const fresh = search(root, q, opts);
+      expect(upd.total).toBe(fresh.total);
+      expect(upd.items).toEqual(fresh.items.slice(0, upd.items.length));
+    }
+  });
+
+  test("hits carry their type", () => {
+    expect(search({ a: [1], ab: "x" }, "a", {}).items.map((h) => h.type)).toEqual(["array", "string"]);
+  });
 });

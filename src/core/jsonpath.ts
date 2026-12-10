@@ -1,6 +1,6 @@
 import { JSONPath } from "jsonpath-plus";
 import { formatJsonPath } from "./path";
-import { preview } from "./tree";
+import { preview, typeOf } from "./tree";
 import type { HitList, Seg } from "./types";
 
 interface Result { value: unknown; parent: unknown; parentProperty: string | number | null }
@@ -40,7 +40,7 @@ export function runJsonPath(root: unknown, expr: string, limit = 1000): HitList 
   const items = res.slice(0, limit).map(r => {
     const base = typeof r.parent === "object" && r.parent !== null ? paths.get(r.parent) : undefined;
     const path: Seg[] = base ? [...base, Array.isArray(r.parent) ? Number(r.parentProperty) : String(r.parentProperty)] : [];
-    return { path, pathText: formatJsonPath(path), key: path.length ? path[path.length - 1] : null, snippet: preview(r.value) };
+    return { path, pathText: formatJsonPath(path), key: path.length ? path[path.length - 1] : null, snippet: preview(r.value), type: typeOf(r.value) };
   });
   return { items, total: res.length, capped: res.length > limit };
 }

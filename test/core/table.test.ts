@@ -1,4 +1,5 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
+import { compareRows, viewInsert, viewRemove, viewUpdate } from "../../src/core/table";
 import { cellOf, cellText, columnsOf, isTabular, parseFilter, tableView } from "../../src/core/table";
 
 const rows = [{ name: "b", n: 10 }, { name: "a", n: 2, extra: true }, { invalid: true, line: 3, raw: "{x", error: "e" }, 7];
@@ -54,4 +55,46 @@ test("200k rows", () => {
   const cols = columnsOf(arr);
   expect(cols).toEqual(["i"]);
   expect(tableView(arr, cols, { col: "i", dir: -1 }, {})[0]).toBe(199999);
+});
+
+describe("a changed table keeps its order without sorting again", () => {
+  const rows = () => [{ n: 3, s: "c" }, { n: 1, s: "a" }, { n: 2, s: "b" }, { n: 1, s: "z" }, { s: "no n" }, { n: 5, s: "e" }];
+  const cols = ["n", "s"];
+  const views: [{ col: string; dir: 1 | -1 } | null, Record<string, string>][] = [
+    [null, {}], [{ col: "n", dir: 1 }, {}], [{ col: "n", dir: -1 }, {}], [{ col: "s", dir: 1 }, { n: ">1" }], [{ col: "n", dir: 1 }, { s: "!=b" }],
+  ];
+
+  test("viewRemove", () => {
+    expect(viewRemove([4, 2, 7], 2)).toEqual([3, 6]);
+    for (const [sort, filters] of views) {
+      const arr = rows(), idx = tableView(arr, cols, sort, filters);
+      arr.splice(2, 1);
+      expect(viewRemove(idx, 2)).toEqual(tableView(arr, cols, sort, filters));
+    }
+  });
+
+  test("viewInsert equals tableView recomputed", () => {
+    for (const [sort, filters] of views) for (const [at, el] of [[0, { n: 1, s: "q" }], [3, { n: 9, s: "m" }], [6, { n: 0, s: "b" }], [2, { s: "x" }]] as const) {
+      const arr: unknown[] = rows(), idx = tableView(arr, cols, sort, filters);
+      arr.splice(at, 0, el);
+      const fresh = tableView(arr, cols, sort, filters), r = viewInsert(idx, at, arr, cols, sort, filters);
+      expect(r.idx).toEqual(fresh);
+      expect(r.at).toBe(fresh.indexOf(at));
+    }
+  });
+
+  test("viewUpdate places a changed row again", () => {
+    for (const [sort, filters] of views) {
+      const arr: Record<string, unknown>[] = rows(), idx = tableView(arr, cols, sort, filters);
+      arr[1] = { n: 4, s: "d" };
+      const fresh = tableView(arr, cols, sort, filters), r = viewUpdate(idx, 1, arr, cols, sort, filters);
+      expect(r.idx).toEqual(fresh);
+      expect(r.at).toBe(fresh.indexOf(1));
+    }
+  });
+
+  test("compareRows gives tableView's order", () => {
+    const arr = rows(), c = compareRows(arr, "n", 1);
+    expect([0, 1, 2, 3, 4, 5].sort((a, b) => c(a, b) || a - b)).toEqual(tableView(arr, cols, { col: "n", dir: 1 }, {}));
+  });
 });

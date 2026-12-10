@@ -46,11 +46,17 @@ export function preview(v: unknown, max = 1000): string {
 export class TreeModel {
   private entries: Entry[] = [];
   private lineKeys: boolean;
+  /** The root's own entry: not a row (unless the root has no children), the parent of the depth-0 rows. */
+  private readonly top: Entry;
 
   constructor(root: unknown, opts: { lineKeys?: boolean } = {}) {
     this.lineKeys = !!opts.lineKeys;
-    const r: Entry = { value: root, key: null, seg: null, depth: -1, parent: null, expanded: true };
-    this.entries = childCountOf(root) > 0 ? this.children(r) : [{ ...r, depth: 0, expanded: false }];
+    this.top = { value: root, key: null, seg: null, depth: -1, parent: null, expanded: true };
+    this.reset();
+  }
+
+  private reset(): void {
+    this.entries = childCountOf(this.top.value) > 0 ? this.children(this.top) : [{ ...this.top, depth: 0, expanded: false }];
   }
 
   get length(): number { return this.entries.length; }
@@ -123,7 +129,7 @@ export class TreeModel {
   private row(i: number): Row {
     const e = this.entries[i], type = typeOf(e.value);
     return {
-      index: i, depth: e.depth, key: e.key, type, childCount: childCountOf(e.value), expanded: e.expanded,
+      index: i, depth: e.depth, key: e.key, path: this.pathOf(i), type, childCount: childCountOf(e.value), expanded: e.expanded,
       preview: type === "array" || (type === "object" && e.expanded) ? "" : preview(e.value),
     };
   }
@@ -171,6 +177,98 @@ export class TreeModel {
     return at;
   }
 
+  /*
+   * Structural changes. The caller has already changed the data (core/ops applyOp); these change only the rows that
+   * show it: the node's own rows, and the index of the array items after it. `parentValue` is the container now (an
+   * object may have been rebuilt). Collapsed parents read their new children when expanded.
+   */
+
+  removeNode(path: Seg[]): void {
+    const seg = path[path.length - 1], parent = this.shown(path.slice(0, -1));
+    if (parent) {
+      const [start, end, d] = this.childRange(parent.index), i = this.childAt(start, end, d, seg);
+      if (i >= 0) {
+        this.entries.splice(i, this.subtreeEnd(i) - i);
+        if (typeof seg === "number") this.renumber(parent.entry, i, d, -1);
+      }
+    }
+    if (path.length === 1) this.rootChanged(seg, -1);
+  }
+
+  insertNode(parent: Seg[], index: number, parentValue: unknown): void {
+    const p = this.shown(parent, parentValue);
+    if (p && (p.index < 0 || p.entry.expanded)) {
+      const [start, end, d] = this.childRange(p.index);
+      let pos = end;
+      for (let i = start, k = 0; i < end; i++) if (this.entries[i].depth === d && k++ === index) { pos = i; break; }
+      const seg = Array.isArray(parentValue) ? index : Object.keys(parentValue as object)[index];
+      this.entries.splice(pos, 0, this.entryOf(p.entry, seg, (parentValue as Record<Seg, unknown>)[seg]));
+      if (typeof seg === "number") this.renumber(p.entry, pos + 1, d, +1);
+    }
+    if (!parent.length) this.rootChanged(index, +1);
+  }
+
+  renameNode(parent: Seg[], from: string, to: string, parentValue: unknown): void {
+    const p = this.shown(parent, parentValue);
+    if (!p || (p.index >= 0 && !p.entry.expanded)) return;
+    const [start, end, d] = this.childRange(p.index), i = this.childAt(start, end, d, from);
+    if (i >= 0) { this.entries[i].seg = to; this.entries[i].key = to; }
+  }
+
+  /**
+   * The container at `path` if it has a row (index; -1 for the root), its value updated to `value` if given;
+   * null if it is not shown (a collapsed ancestor).
+   */
+  private shown(path: Seg[], value?: unknown): { index: number; entry: Entry } | null {
+    if (!path.length) {
+      if (value !== undefined) this.top.value = value;
+      return this.isRootRow() ? null : { index: -1, entry: this.top };
+    }
+    const i = this.reveal(path, false);
+    if (i < 0) return null;
+    if (value !== undefined) this.entries[i].value = value;
+    return { index: i, entry: this.entries[i] };
+  }
+
+  /** The root is shown as one row of its own (it has no children). */
+  private isRootRow(): boolean {
+    return this.entries.length === 1 && this.entries[0].depth === 0 && this.entries[0].seg === null;
+  }
+
+  /** After a change among the root's children: the root row comes or goes; JSONL invalid lines after it move by `by`. */
+  private rootChanged(at: Seg, by: 1 | -1): void {
+    const v = this.top.value;
+    if (this.lineKeys && Array.isArray(v) && typeof at === "number") {
+      // Lines after the change point move one line in the file: an invalid line's label is its line number.
+      for (let i = by > 0 ? at + 1 : at; i < v.length; i++) if (isInvalid(v[i])) v[i].line += by;
+      for (let i = 0; i < this.entries.length; i++) {
+        const e = this.entries[i];
+        if (e.depth === 0 && typeof e.seg === "number" && e.seg >= at) e.key = this.keyOf(this.top, e.seg, e.value);
+      }
+    }
+    if (this.isRootRow() !== (childCountOf(v) === 0)) this.reset();
+  }
+
+  /** [first, end) of the rows under the container row `index` (-1: the root), and their depth. */
+  private childRange(index: number): [number, number, number] {
+    return index < 0 ? [0, this.entries.length, 0] : [index + 1, this.subtreeEnd(index), this.entries[index].depth + 1];
+  }
+
+  private childAt(start: number, end: number, depth: number, seg: Seg): number {
+    for (let i = start; i < end; i++) if (this.entries[i].depth === depth && this.entries[i].seg === seg) return i;
+    return -1;
+  }
+
+  /** Array items from row `from` on (at `depth`, under `parent`) move by `by`. */
+  private renumber(parent: Entry, from: number, depth: number, by: 1 | -1): void {
+    for (let i = from; i < this.entries.length && this.entries[i].depth >= depth; i++) {
+      const e = this.entries[i];
+      if (e.depth !== depth) continue;
+      e.seg = (e.seg as number) + by;
+      e.key = this.keyOf(parent, e.seg, e.value);
+    }
+  }
+
   private subtreeEnd(index: number): number {
     const d = this.entries[index].depth;
     let i = index + 1;
@@ -178,12 +276,18 @@ export class TreeModel {
     return i;
   }
 
+  /** The label of a child: JSONL root rows show line numbers (an invalid line, its line in the file). */
+  private keyOf(parent: Entry, seg: Seg, value: unknown): Seg {
+    return parent === this.top && this.lineKeys ? (isInvalid(value) ? value.line : (seg as number) + 1) : seg;
+  }
+
+  private entryOf(parent: Entry, seg: Seg, value: unknown): Entry {
+    return { value, key: this.keyOf(parent, seg, value), seg, depth: parent.depth + 1, parent, expanded: false };
+  }
+
   private children(parent: Entry): Entry[] {
-    const v = parent.value, depth = parent.depth + 1, root = parent.parent === null && parent.depth === -1;
-    const mk = (seg: Seg, value: unknown): Entry => {
-      const key = root && this.lineKeys ? (isInvalid(value) ? value.line : (seg as number) + 1) : seg;
-      return { value, key, seg, depth, parent, expanded: false };
-    };
+    const v = parent.value;
+    const mk = (seg: Seg, value: unknown): Entry => this.entryOf(parent, seg, value);
     if (Array.isArray(v)) { const out = new Array<Entry>(v.length); for (let i = 0; i < v.length; i++) out[i] = mk(i, v[i]); return out; }
     return Object.keys(v as object).map(k => mk(k, (v as Record<string, unknown>)[k]));
   }
