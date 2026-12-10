@@ -63,3 +63,15 @@ test("data.x: the root's x (Copy JS Path), else a top-level \"data\" key's x", (
   // Neither found: the reading that gets further.
   expect(goTo({ data: { items: [] } }, [["items", 0], ["data", "items", 0]])).toEqual({ path: ["data", "items"], missing: "$.data.items has 0 items: no [0]" });
 });
+
+test("review: an invalid JSONL line is a value, not an object to go into", () => {
+  const bad = { invalid: true, line: 2, raw: "{bad", error: "x" };
+  expect(resolvePath([1, bad], [1, "raw"], (v) => v === bad)).toEqual({ path: [1], missing: '$[1] is an invalid line: no "raw"' });
+  expect(goTo([1, bad], [[1, "raw"]], (v) => v === bad)).toEqual({ path: [1], missing: '$[1] is an invalid line: no "raw"' });
+});
+
+test("review: \"data\" alone is a top-level \"data\" key if there is one, else the root", () => {
+  expect(pathsOf("data")).toEqual([["data"], []]);
+  expect(goTo({ a: 1, data: {} }, pathsOf("data") as Seg[][])).toEqual({ path: ["data"] });
+  expect(goTo({ a: 1 }, pathsOf("data") as Seg[][])).toEqual({ path: [] });
+});

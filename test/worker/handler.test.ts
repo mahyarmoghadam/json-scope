@@ -232,3 +232,11 @@ test("goTo reveals the path; a missing part comes back as a note on the deepest 
   expect(ok.note).toBeUndefined();
   expect(send({ t: "goTo", paths: [["team", "x"]] })[0]).toMatchObject({ t: "changed", focus: 0, note: 'No "x" in $.team' });
 });
+
+test("review: goTo the root selects the first row; into an invalid JSONL line, the line with a note", () => {
+  expect(setup().send({ t: "goTo", paths: [[]] })[0]).toMatchObject({ t: "changed", focus: 0 });
+  const { send } = setup('{"a":1}\n{bad\n', "jsonl");
+  const r = send({ t: "goTo", paths: [[1, "raw"]] })[0] as Extract<FromWorker, { t: "changed" }>;
+  expect(r.note).toBe('$[1] is an invalid line: no "raw"');
+  expect(r.focus).toBe(1);
+});

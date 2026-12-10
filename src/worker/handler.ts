@@ -1,6 +1,6 @@
 import { visit } from "jsonc-parser";
 import { blankJsonc } from "../core/jsonc";
-import { invalidLine, parseDocument, parseText } from "../core/parse";
+import { invalidLine, invalidLines, parseDocument, parseText } from "../core/parse";
 import { MAX_ROWS, TreeModel } from "../core/tree";
 import { formatJsPath, formatJsonPath, goTo } from "../core/path";
 import { search, updateHits, type HitChange } from "../core/search";
@@ -221,7 +221,8 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         break;
       }
       case "goTo": {
-        const r = goTo(root, m.paths), i = tree.reveal(r.path);
+        // The root itself is no row: its first row (the top) stands for it.
+        const r = goTo(root, m.paths, (v) => invalidLines.has(v)), i = r.path.length ? tree.reveal(r.path) : tree.length ? 0 : -1;
         post({ t: "changed", total: tree.length, ...(i < 0 ? {} : { focus: i }), ...(r.missing ? { note: r.missing } : {}) });
         break;
       }

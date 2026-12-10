@@ -74,14 +74,16 @@ export function parsePath(text: string): Seg[] | { error: string } {
 export function pathsOf(text: string): Seg[][] | { error: string } {
   const p = parsePath(text);
   if (!Array.isArray(p)) return p;
-  return /^data(?=[.[]|$)/.test(text.trim()) ? [p, ["data", ...p]] : [p];
+  if (!/^data(?=[.[]|$)/.test(text.trim())) return [p];
+  // "data" alone: going to the root is no jump; a "data" key first.
+  return p.length ? [p, ["data", ...p]] : [["data"], []];
 }
 
 /** The first reading found whole; if none is, the one that gets furthest (the first of equals). */
-export function goTo(root: unknown, paths: Seg[][]): { path: Seg[]; missing?: string } {
+export function goTo(root: unknown, paths: Seg[][], invalid?: (v: object) => boolean): { path: Seg[]; missing?: string } {
   let best: { path: Seg[]; missing?: string } | null = null;
   for (const p of paths) {
-    const r = resolvePath(root, p);
+    const r = resolvePath(root, p, invalid);
     if (!r.missing) return r;
     if (!best || r.path.length > best.path.length) best = r;
   }
@@ -95,7 +97,7 @@ const what = (v: unknown) =>
  * `path` in `root`: the deepest part of it that exists, with array indexes as numbers and object keys as strings, and
  * when it stops early, what is missing (for a note).
  */
-export function resolvePath(root: unknown, path: Seg[]): { path: Seg[]; missing?: string } {
+export function resolvePath(root: unknown, path: Seg[], invalid?: (v: object) => boolean): { path: Seg[]; missing?: string } {
   let v = root;
   const out: Seg[] = [];
   for (const s of path) {
@@ -106,13 +108,14 @@ export function resolvePath(root: unknown, path: Seg[]): { path: Seg[]; missing?
       if (k >= v.length) return { path: out, missing: `${here} has ${v.length} item${v.length === 1 ? "" : "s"}: no [${k}]` };
       out.push(k);
       v = v[k];
-    } else if (v !== null && typeof v === "object" && !JSON.isRawJSON(v)) {
+    } else if (v !== null && typeof v === "object" && !JSON.isRawJSON(v) && !invalid?.(v)) {
       const k = String(s);
       if (!Object.hasOwn(v, k)) return { path: out, missing: `No ${JSON.stringify(k)} in ${here}` };
       out.push(k);
       v = (v as Record<string, unknown>)[k];
     } else {
-      return { path: out, missing: `${here} is ${what(v)}: no ${typeof s === "number" ? `[${s}]` : JSON.stringify(s)}` };
+      const kind = v !== null && typeof v === "object" && invalid?.(v) ? "an invalid line" : what(v);
+      return { path: out, missing: `${here} is ${kind}: no ${typeof s === "number" ? `[${s}]` : JSON.stringify(s)}` };
     }
   }
   return { path: out };
