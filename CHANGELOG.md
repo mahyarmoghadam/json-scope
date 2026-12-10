@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0 — 2026-12-10
+
+- When the file changes on disk (an API response regenerated, say), the view reloads by itself and keeps your place: expanded nodes, the selected node (or its nearest parent if it is gone), the table with its sort, filters and selected row, and your search, which runs again on the new content. An open value editor stays open.
+- With unsaved edits, it asks first: **Reload** drops them and reloads (keeping your place), **Keep Mine** keeps them. If you later undo back to the saved state, the view catches up with the file.
+- Your own Save never triggers a reload or the question.
+- Writes in quick succession reload once. A file that is briefly invalid, deleted and written again, or locked while being written (Windows) recovers on the next change.
+- A reload needs no more memory than opening the file.
+
 ## 0.4.0 — 2026-12-09
 
 - Edits work like in any editor: applying an edit marks the tab as unsaved (●), and `Ctrl+S` writes it to the file. Only the changed values are written; formatting, line endings and the BOM stay as they were.
