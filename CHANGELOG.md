@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.0 — 2026-12-10
+
+- **Search matches in the tree.** While a search has results, the matched text is highlighted in the tree's keys and values, and matching rows carry a bar on the left (JSONPath matches too).
+- **`F3` / `Shift+F3`** go to the next / previous match in the tree, from the tree, the results or the table, wrapping at the ends. A note shows "Match 3 of 120"; the results list follows. After opening a result from the list, `F3` goes on from it; deleting the current match does not skip the next one. Also in the Command Palette as **Next Match** / **Previous Match**.
+- `F3` goes through the listed matches, at most the first 1,000.
+
 ## 0.8.0 — 2026-12-10
 
 - **Comments and trailing commas (JSONC).** Files with `//` and `/* */` comments and trailing commas, such as `tsconfig.json` or VS Code's `settings.json`, open instead of showing the error view. Search, edit, rename, delete, add, undo and save work as in any JSON file.
