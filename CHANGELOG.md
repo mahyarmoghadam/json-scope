@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.7.0 — 2026-12-10
+
+- **Format**, **Minify** and **Sort Keys**, from the editor's **…** menu or the Command Palette. Each asks whether to change this file (one undo step) or open the result in a new tab.
+- Values are copied exactly as written: big numbers, `1.50`, string escapes and duplicate keys are kept. Format uses the file's own indent (a file on one line gets your editor's indent setting); Sort Keys sorts every object's keys and keeps the layout. Line endings and the final newline are kept.
+- JSONL files are minified and sorted line by line, and invalid lines are left as they are. Format puts the lines into one formatted JSON array in a new tab.
+- Built for large files: it runs in the background with a **Cancel** button, so VS Code stays responsive. Format and Minify leave the view as it is; Sort Keys reloads it and keeps your place. A result over 50 MB, too large for an untitled tab, is saved where you choose and opened in JSON Scope.
+- Invalid JSON is refused with its line and column.
+- README screenshots.
+
 ## 0.6.0 — 2026-12-10
 
 - Delete, rename and add: right-click a row in the tree or search results for **Delete**, **Rename Key…**, **Add Property…** and **Add Item…**, or a table row for **Delete Row** and **Add Row…**. Top-level rows also have **Add at Top Level…** (**Add Line…** in JSONL files). Keys: `Delete`, `F2` (rename, in the tree) and `Insert` (on a value, adds to its parent).
