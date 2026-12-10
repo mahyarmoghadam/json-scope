@@ -44,6 +44,10 @@ export const reformatPrompt = {
     const pick = await vscode.window.showQuickPick(["Change this file", "Open in a new tab"], { title: `JSON Scope: ${title}` });
     return pick === undefined ? undefined : pick === "Open in a new tab";
   },
+  /** Where to save a result too large for an untitled tab; undefined: cancelled. */
+  saveAs: (suggested: vscode.Uri, mb: number): Thenable<vscode.Uri | undefined> => vscode.window.showSaveDialog({
+    defaultUri: suggested, title: `JSON Scope: the result (${mb.toFixed(0)} MB) is too large for an untitled tab. Save it as`,
+  }),
 };
 
 const OPS: readonly OpName[] = ["delete", "renameKey", "addProperty", "addItem", "addTop", "deleteRow", "addRow"];
@@ -94,6 +98,8 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
   readonly changedPrompt = changedPrompt;
   readonly opPrompt = opPrompt;
   readonly reformatPrompt = reformatPrompt;
+  /** VS Code refuses to open an untitled tab over 50 MB to extensions: larger results are saved to a file instead. */
+  newTabMax = 50 * MB;
   /** Undo record ids: the worker keeps a removed value under its record's id, so undo puts back the same value. */
   private nextId = 1;
   private readonly checkTimers = new WeakMap<JsonScopeDocument, ReturnType<typeof setTimeout>>();
@@ -206,6 +212,7 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
       const text = await this.enqueue(doc, async () => { await doc.ensureText(); return doc.text!; });
       const out = await this.reformatted(doc, text, how, title);
       if (out === null) return;
+      if (out.length >= this.newTabMax) return this.saveResult(doc, out, how);
       const tab = await vscode.workspace.openTextDocument({ content: out, language: doc.kind === "json" || how === "format" ? "json" : "plaintext" });
       await vscode.window.showTextDocument(tab, { preview: false });
       return;
@@ -221,6 +228,18 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
       this.record(doc, { path: [], offset: 0, oldText: text, newText: out, gen: doc.generation, label: title, whole: how === "sort" ? "reload" : "same" });
       if (how === "sort") await this.reload(doc);
     });
+  }
+
+  /** Saves a large result where the user chooses (next to the file by default) and opens it in JSON Scope. */
+  private async saveResult(doc: JsonScopeDocument, out: string, how: How): Promise<void> {
+    const name = doc.uri.path.slice(doc.uri.path.lastIndexOf("/") + 1), dot = name.lastIndexOf(".");
+    const array = doc.kind === "jsonl" && how === "format"; // JSONL Format makes one JSON array
+    const ext = array || dot <= 0 ? ".json" : name.slice(dot);
+    const suggested = vscode.Uri.joinPath(doc.uri, "..", `${dot > 0 ? name.slice(0, dot) : name}.${{ format: "formatted", minify: "min", sort: "sorted" }[how]}${ext}`);
+    const target = await reformatPrompt.saveAs(suggested, out.length / MB);
+    if (!target) return;
+    await vscode.workspace.fs.writeFile(target, new TextEncoder().encode(out));
+    await vscode.commands.executeCommand("vscode.openWith", target, doc.kind === "jsonl" && !array ? "jsonScope.lines" : "jsonScope.viewer");
   }
 
   /** reformatText of `doc`'s `text` in a thread, under a cancellable progress notification; null if cancelled or the tab closed. */

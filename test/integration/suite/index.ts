@@ -722,6 +722,23 @@ const tests: [string, () => Promise<void>][] = [
     p.reformatPrompt.where = keep;
     await vscode.commands.executeCommand("workbench.action.closeAllEditors");
   }],
+  ["reformat: a result too large for an untitled tab is saved to a file of your choice and opened in JSON Scope", async () => {
+    const uri = tempFile("f7.json", '{"b": 1, "a": 2}');
+    const { p, doc } = await openDoc(uri);
+    const { where, saveAs } = p.reformatPrompt, max = p.newTabMax, offered: string[] = [];
+    const target = vscode.Uri.file(path.join(path.dirname(uri.fsPath), "out.json"));
+    p.reformatPrompt.where = async () => true;
+    p.reformatPrompt.saveAs = async (suggested: vscode.Uri) => { offered.push(path.basename(suggested.fsPath)); return target; };
+    p.newTabMax = 10; // VS Code cannot open an untitled tab over 50 MB
+    await p.reformat(doc, "sort");
+    assert.deepStrictEqual(offered, ["f7.sorted.json"]);
+    assert.strictEqual(fs.readFileSync(target.fsPath, "utf8"), '{"a":2,"b":1}');
+    await waitFor(() => p.documents.has(target.toString()), "the saved file opens in JSON Scope");
+    assert.ok(!isDirty(uri), "the file itself is unchanged");
+    Object.assign(p.reformatPrompt, { where, saveAs });
+    p.newTabMax = max;
+    await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  }],
   ["reformat: a revert while the thread runs drops its result quietly", async () => {
     const uri = tempFile("f6.json", '{"b": 1}');
     const { p, doc } = await openDoc(uri);
