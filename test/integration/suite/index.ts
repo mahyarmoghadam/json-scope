@@ -1,4 +1,5 @@
 import * as assert from "node:assert";
+import * as cp from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
@@ -464,6 +465,37 @@ const tests: [string, () => Promise<void>][] = [
     await waitFor(() => posted.some((m) => m.t === "file" && m.keep), "the reload");
     delete p.post;
     delete doc.bytes;
+    await done();
+  }],
+  ["auto-reload (Windows): a file written under an exclusive lock reloads once released", async () => {
+    if (process.platform !== "win32") return; // the lock (FileShare.None) only blocks readers on Windows
+    const { p, doc, uri, done } = await watched("r13.json");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const posted: any[] = [], post = p.post.bind(p);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    p.post = (m: any, panel: any) => { posted.push(m); return post(m, panel); };
+    const loads = doc.loads;
+    const json = JSON.stringify({ items: Array.from({ length: 40 }, (_, i) => ({ id: i })), s: "ok" }, null, 2);
+    const half = Math.floor(json.length / 2);
+    const script = [
+      "$f = [System.IO.File]::Open($env:LOCK_FILE, 'Create', 'ReadWrite', 'None')",
+      "$a = [Text.Encoding]::UTF8.GetBytes($env:PART1); $f.Write($a, 0, $a.Length); $f.Flush()",
+      "Start-Sleep -Milliseconds 1500",
+      "$b = [Text.Encoding]::UTF8.GetBytes($env:PART2); $f.Write($b, 0, $b.Length); $f.Flush()",
+      "Start-Sleep -Milliseconds 500",
+      "$f.Close()",
+    ].join("; ");
+    const writer = cp.spawn("powershell", ["-NoProfile", "-NonInteractive", "-Command", script], {
+      env: { ...process.env, LOCK_FILE: uri.fsPath, PART1: json.slice(0, half), PART2: json.slice(half) },
+    });
+    const exited = new Promise<number>((r) => writer.on("exit", (c) => r(c ?? -1)));
+    assert.strictEqual(await exited, 0, "the locking writer ran");
+    await waitFor(() => nodes(p) === 1 + 1 + 40 * 2 + 1, "the final content after the lock is released");
+    assert.ok(!posted.some((m) => m.t === "error"), "no error view");
+    assert.ok(!isDirty(uri));
+    const sent = posted.filter((m) => m.t === "file").length;
+    assert.ok(doc.loads - loads > sent, `a reload hit the lock (attempts ${doc.loads - loads}, sent ${sent})`);
+    delete p.post;
     await done();
   }],
 ];

@@ -116,3 +116,15 @@ restoreExpanded(paths: Set<string>, limit: number): boolean // keys = JSON.strin
 
 - [ ] **Step 1:** README: Features gains an **Auto-reload** bullet (keeps your place; asks Reload / Keep Mine with unsaved edits); Limitations drops "The view does not refresh when the file changes on disk. Close and reopen it."; Coming soon drops "Reload from disk, with a file watcher."; commit `docs: README for auto-reload`.
 - [ ] **Step 2:** After the final review's fixes: CHANGELOG `## 0.5.0 — 2026-12-10` user-facing summary; `npm version 0.5.0 --no-git-tag-version`; `npx tsc --noEmit && npx vitest run && npm run build && npm run test:int` pass; commit `chore: release 0.5.0`; `git tag v0.5.0`. Do not push: ask the owner.
+
+---
+
+## Deferred after the final review (documented, not fixed in 0.5)
+
+- **Reload memory:** the worker keeps the old content and tree while it parses the new content, so a reload needs about twice the memory of opening. Measured on generated API-style JSON: 100 MB opens with ~234 MB of heap, reloads with ~436 MB; 480 MB opens within a 1.3 GB heap but runs out of memory reloading in it (needs up to 2.4 GB). Releasing the old tree before parsing (`root`, `tree`, `table`, `view` set to null before `parseDocument`) brings the reload back to the open figure (measured). Revert File in 0.4 had the same peak.
+- File names with glob characters (`[ ] { } * ?`) are not watched.
+- A file first opened invalid, then fixed on disk, does not apply the default view (Table for tabular data).
+- A keep-reload does not reset the Expand-all confirm bar; kept filters or sort on a column that no longer exists stay.
+- A reload during a still-running new search can keep the old result selection.
+
+Verified on Windows (integration test, real exclusive lock): a reload that hits a file locked mid-write keeps the view, and the view reloads with the final content once the lock is released.
