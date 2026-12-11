@@ -5,6 +5,7 @@ import { applyRecord, makeEdit, recordOf, type EditRecord } from "../core/docume
 import { jsonError } from "../core/edit";
 import type { How } from "../core/format";
 import { formatJsonPath } from "../core/path";
+import { isPath } from "../core/places";
 import type { Seg, Stats } from "../core/types";
 import type { FromWebview, OpName, OpTarget, ToWebview } from "../shared/protocol";
 import { backupId, JsonScopeDocument, kindOf } from "./document";
@@ -85,9 +86,6 @@ export async function openAsText(uri: vscode.Uri, line?: number, column?: number
   editor.selection = new vscode.Selection(pos, pos);
   editor.revealRange(new vscode.Range(pos, pos), vscode.TextEditorRevealType.InCenter);
 }
-
-const isPath = (p: unknown): p is (string | number)[] =>
-  Array.isArray(p) && p.every((s) => typeof s === "string" || (Number.isInteger(s) && s >= 0));
 
 export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<JsonScopeDocument> {
   readonly panels = new Map<vscode.WebviewPanel, JsonScopeDocument>();
