@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import { createHandler } from "../../src/worker/handler";
 import type { FromWorker, ToWorker } from "../../src/shared/protocol";
 
@@ -239,4 +239,49 @@ test("review: goTo the root selects the first row; into an invalid JSONL line, t
   const r = send({ t: "goTo", paths: [[1, "raw"]] })[0] as Extract<FromWorker, { t: "changed" }>;
   expect(r.note).toBe('$[1] is an invalid line: no "raw"');
   expect(r.focus).toBe(1);
+});
+
+describe("remember the place", () => {
+  test("place: the expanded containers (parents first) and the selected node's path", () => {
+    const { send } = setup();
+    send({ t: "toggle", index: 0, expand: true }); // team
+    send({ t: "toggle", index: 1, expand: true }); // team.users
+    expect(send({ t: "place", selected: 3 })).toEqual([{ t: "place", open: [["team"], ["team", "users"]], sel: ["team", "users", 1] }]);
+    expect(send({ t: "place", selected: 99 })).toEqual([{ t: "place", open: [["team"], ["team", "users"]], sel: null }]);
+  });
+
+  test("place: at most 1,000 expanded containers, the first ones", () => {
+    const { send } = setup(JSON.stringify(Array.from({ length: 1500 }, () => [1])));
+    send({ t: "toggle", index: 0, expand: false }); // no-op: the root's items are rows
+    for (let i = 1499; i >= 0; i--) send({ t: "toggle", index: i, expand: true });
+    const out = send({ t: "place", selected: 0 })[0] as Extract<FromWorker, { t: "place" }>;
+    expect(out.open.length).toBe(1000);
+    expect(out.open[0]).toEqual([0]);
+    expect(out.open[999]).toEqual([999]);
+  });
+
+  test("a load with a place expands it and focuses the selected node", () => {
+    const { send } = setup();
+    const out = send({ t: "load", bytes: enc(JSON.stringify(doc)), kind: "json", place: { open: [["team"], ["team", "users"]], sel: ["team", "users", 1] } });
+    expect(out[0]).toMatchObject({ t: "loaded", total: 5, focus: 3 });
+    expect(out[0]).not.toHaveProperty("keep");
+    expect((send({ t: "copy", index: 3, what: "path" })[0] as any).text).toBe("$.team.users[1]");
+  });
+
+  test("a place in a file that changed: gone containers are skipped, a gone selection goes to its parent", () => {
+    const { send } = setup();
+    const out = send({ t: "load", bytes: reloaded([{ name: "A" }]), kind: "json", place: { open: [["team"], ["team", "users"], ["gone"]], sel: ["team", "users", 5] } });
+    expect(out[0]).toMatchObject({ t: "loaded", total: 4, focus: 1 });
+  });
+
+  test("a place keeps index and key apart in JSONL (line 2 is index 1)", () => {
+    const { send } = setup('{"a":1}\n{"b":{"c":1}}\n', "jsonl");
+    const out = send({ t: "load", bytes: enc('{"a":1}\n{"b":{"c":1}}\n'), kind: "jsonl", place: { open: [[1], [1, "b"]], sel: [1, "b", "c"] } });
+    expect(out[0]).toMatchObject({ t: "loaded", total: 4, focus: 3 });
+  });
+
+  test("no tree (the file does not parse): no place answer", () => {
+    const { send } = setup('{"a":');
+    expect(send({ t: "place", selected: 0 })).toEqual([]);
+  });
 });

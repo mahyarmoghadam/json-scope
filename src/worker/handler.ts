@@ -3,6 +3,7 @@ import { blankJsonc } from "../core/jsonc";
 import { invalidLine, invalidLines, parseDocument, parseText } from "../core/parse";
 import { MAX_ROWS, TreeModel } from "../core/tree";
 import { formatJsPath, formatJsonPath, goTo } from "../core/path";
+import { MAX_OPEN } from "../core/places";
 import { search, updateHits, type HitChange } from "../core/search";
 import { applyOp, opPath, shiftPath, type TreeOp } from "../core/ops";
 import { runJsonPath } from "../core/jsonpath";
@@ -66,6 +67,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         open = tree ? new Set(tree.expandedPaths().map((p) => JSON.stringify(p))) : kept?.open ?? null;
         sel = tree && s >= 0 && s < tree.length ? tree.pathOf(s) : kept?.sel ?? null;
       }
+      if (m.place) { open = new Set(m.place.open.map((p) => JSON.stringify(p))); sel = m.place.sel; }
       kept = m.keep ? { open: open ?? new Set(), sel } : null;
       const bytes = new Uint8Array(m.bytes);
       // Let the old content go before parsing: a reload then peaks at what an open does, not twice that.
@@ -78,8 +80,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
       const capped = open !== null && tree.restoreExpanded(open, MAX_ROWS);
       let focus = -1;
       for (let n = sel?.length ?? 0; n > 0 && focus < 0; n--) focus = tree.reveal(sel!.slice(0, n), false);
-      const keep = m.keep ? { keep: true as const, ...(focus >= 0 ? { focus } : {}) } : {};
-      post({ t: "loaded", stats: r.stats, total: tree.length, tabularRoot: isTabular(root), ...keep });
+      post({ t: "loaded", stats: r.stats, total: tree.length, tabularRoot: isTabular(root), ...(m.keep ? { keep: true as const } : {}), ...(focus >= 0 ? { focus } : {}) });
       if (capped) post({ t: "warn", message: `Expanded the first ${MAX_ROWS.toLocaleString("en-US")} rows only.` });
       if (m.kind === "json" && bytes.length <= DUP_SCAN_MAX_BYTES) {
         const message = findDuplicate(new TextDecoder("utf-8").decode(bytes));
@@ -210,6 +211,9 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
     switch (m.t) {
       case "rows":
         post({ t: "rows", req: m.req, start: m.start, rows: tree.rows(m.start, m.end), total: tree.length });
+        break;
+      case "place":
+        post({ t: "place", open: tree.expandedPaths().slice(0, MAX_OPEN), sel: m.selected >= 0 && m.selected < tree.length ? tree.pathOf(m.selected) : null });
         break;
       case "ancestors":
         post({ t: "ancestors", req: m.req, rows: tree.ancestorsOf(m.index) });
