@@ -480,8 +480,48 @@ describe("remember the place", () => {
     batch(() => { table.value = { path: ["users"], columns: ["a"] }; view.value = "table"; });
     onWorkerMessage(answer);
     expect(sent.at(-1)).toEqual({ t: "place", place: { open: [["users"]], sel: ["users", 1], view: "table", table: ["users"] } });
+    // Results shown over the table: the table is what comes back.
+    view.value = "results";
+    onWorkerMessage(answer);
+    expect(sent.at(-1)).toEqual({ t: "place", place: { open: [["users"]], sel: ["users", 1], view: "table", table: ["users"] } });
+    // ... and over the tree: the tree (the table opened earlier is not what was shown).
+    view.value = "tree";
     view.value = "results";
     onWorkerMessage(answer);
     expect(sent.at(-1)).toEqual({ t: "place", place: { open: [["users"]], sel: ["users", 1], view: "tree" } });
+  });
+
+  const parseError = () => onWorkerMessage({ t: "parseError", error: { message: "x", line: 1, column: 1, offset: 0, context: [] } as never, stats: { bytes: 3, nodes: 0, parseMs: 1 } });
+  const changedOnDisk = () => onHost({ t: "file", bytes: new Uint8Array(), kind: "json", defaultView: "auto", keep: true });
+
+  test("a file that failed to parse keeps the place: the reload once it is fixed restores it", () => {
+    first({ open: [["users"]], sel: ["users", 2], view: "table", table: ["users"] });
+    parseError();
+    toW.length = 0;
+    changedOnDisk();
+    expect(toW[0]).toMatchObject({ t: "load", place: { open: [["users"]], sel: ["users", 2] } });
+    toW.length = 0;
+    onWorkerMessage({ t: "loaded", keep: true, stats: stats1, total: 9, tabularRoot: false, focus: 3 });
+    expect(selected.value).toBe(3);
+    expect(toW.filter((m) => m.t === "table")).toEqual([{ t: "table", path: ["users"] }]);
+  });
+
+  test("a disk change before the first load answers: both loads carry the place; a remembered Tree stays", () => {
+    first({ open: [["users"]], sel: ["users", 2], view: "tree" });
+    changedOnDisk();
+    const place = { open: [["users"]], sel: ["users", 2] };
+    expect(toW.filter((m) => m.t === "load")).toMatchObject([{ place }, { place }]);
+    toW.length = 0;
+    onWorkerMessage({ t: "loaded", stats: stats1, total: 9, tabularRoot: true, focus: 3 });
+    onWorkerMessage({ t: "loaded", stats: stats1, total: 9, tabularRoot: true, focus: 3 });
+    expect(selected.value).toBe(3);
+    expect(toW.some((m) => m.t === "table")).toBe(false);
+  });
+
+  test("a fresh load without a focus selects the first row", () => {
+    selected.value = 5;
+    onHost({ t: "file", bytes: new Uint8Array(), kind: "json", defaultView: "tree" });
+    onWorkerMessage({ t: "loaded", stats: stats1, total: 9, tabularRoot: false });
+    expect(selected.value).toBe(0);
   });
 });

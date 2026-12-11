@@ -101,6 +101,10 @@ describe("keeping expanded nodes across a reload", () => {
     return t;
   };
 
+  test("expandedPaths stops at its limit, keeping the first ones (parents first)", () => {
+    expect(old().expandedPaths(2)).toEqual([["a"], ["a", "b"]]);
+  });
+
   test("restoreExpanded re-expands existing paths", () => {
     expect(old().expandedPaths()).toEqual([["a"], ["a", "b"], ["x"], ["x", 1]]);
     const t = new TreeModel({ a: { b: { c: 9 } }, x: [1] });

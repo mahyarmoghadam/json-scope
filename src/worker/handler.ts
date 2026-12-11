@@ -213,7 +213,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         post({ t: "rows", req: m.req, start: m.start, rows: tree.rows(m.start, m.end), total: tree.length });
         break;
       case "place":
-        post({ t: "place", open: tree.expandedPaths().slice(0, MAX_OPEN), sel: m.selected >= 0 && m.selected < tree.length ? tree.pathOf(m.selected) : null });
+        post({ t: "place", open: tree.expandedPaths(MAX_OPEN), sel: m.selected >= 0 && m.selected < tree.length ? tree.pathOf(m.selected) : null });
         break;
       case "ancestors":
         post({ t: "ancestors", req: m.req, rows: tree.ancestorsOf(m.index) });

@@ -145,6 +145,9 @@ let nextReq = 0, windowReq = 0, queryReq = 0, tableReq = 0, valueReq = 0;
 let defaultView: "auto" | "tree" | "table" = "auto";
 /** The place sent with the file being loaded (a file opened again): its view is restored once it loads. */
 let placed: Place | null = null;
+/** The Tree or Table view last shown (under Results). */
+let under: "tree" | "table" = "tree";
+effect(() => { if (view.value !== "results") under = view.value; });
 /** Loads sent to the worker and not answered yet; a reload's table meta is on its way (`keepTable`). */
 let loadsInFlight = 0, keepTable = false;
 /** The last query run, to run it again on the new content after a reload. */
@@ -190,7 +193,8 @@ export function onHost(m: ToWebview): void {
     opBusy = false; // an operation still waiting belonged to the old content
     kind.value = m.kind;
     defaultView = m.defaultView;
-    placed = keep ? null : m.place ?? null;
+    // A place waits for a load that shows the file (one that failed to parse or was too large keeps it); Revert drops it.
+    if (m.place) placed = m.place; else if (!keep && stats.peek()) placed = null;
     const bytes = m.bytes.slice().buffer; // the host's Uint8Array may be a view: give the worker its own buffer
     // While an earlier load is unanswered, `selected` indexes a tree the worker no longer has: -1 keeps its last place.
     const sel = loadsInFlight > 0 ? -1 : selected.peek();
@@ -243,12 +247,13 @@ function onWorker(m: FromWorker): void {
           rowCache.value = new Map();
           version.value++; // the value panel and the table read their data again
           selected.value = m.focus ?? Math.min(selected.peek(), Math.max(0, m.total - 1));
-        } else if (m.focus !== undefined) selected.value = m.focus;
+        } else selected.value = m.focus ?? 0;
       });
       const t = table.peek(), p = placed;
-      placed = null;
+      if (loadsInFlight === 0) placed = null; // a load still in flight carries it too
       if (again) {
         if (t) { keepTable = true; toWorker({ t: "table", path: t.path }); }
+        else if (p?.view === "table") toWorker({ t: "table", path: p.table ?? [] });
         rerunQuery();
       } else if (p) {
         if (p.view === "table") toWorker({ t: "table", path: p.table ?? [] }); // a remembered Tree wins over defaultView
@@ -257,7 +262,6 @@ function onWorker(m: FromWorker): void {
     }
     case "parseError":
       loadsInFlight = Math.max(0, loadsInFlight - 1);
-      placed = null;
       keepTable = false;
       batch(() => { stats.value = m.stats; error.value = m.error; });
       return toHost({ t: "stats", stats: m.stats });
@@ -285,8 +289,8 @@ function onWorker(m: FromWorker): void {
       });
     case "warn": return toHost({ t: "warn", message: m.message });
     case "place": {
-      // Results is shown over the tree: remembered as Tree.
-      const t = view.peek() === "table" ? table.peek() : null;
+      // Results is shown over the tree or the table: the one under it is remembered.
+      const t = (view.peek() === "results" ? under : view.peek()) === "table" ? table.peek() : null;
       return toHost({ t: "place", place: { open: m.open, sel: m.sel, view: t ? "table" : "tree", ...(t ? { table: t.path } : {}) } });
     }
     case "copyText": return toHost({ t: "copy", text: m.text });

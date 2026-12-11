@@ -92,10 +92,10 @@ export class TreeModel {
     return capped;
   }
 
-  /** Paths of the expanded containers, parents before children (pre-order): what a reload re-expands. */
-  expandedPaths(): Seg[][] {
+  /** Paths of the expanded containers, parents before children (pre-order): what a reload re-expands; the first `limit`. */
+  expandedPaths(limit = Infinity): Seg[][] {
     const out: Seg[][] = [];
-    for (let i = 0; i < this.entries.length; i++) {
+    for (let i = 0; i < this.entries.length && out.length < limit; i++) {
       if (this.entries[i].expanded && childCountOf(this.entries[i].value) > 0) out.push(this.pathOf(i));
     }
     return out;
