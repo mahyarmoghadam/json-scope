@@ -1,10 +1,12 @@
-import { beforeEach, describe, expect, test } from "vitest";
+import { batch } from "@preact/signals";
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import type { Place } from "../../src/core/places";
 import type { TreeOp } from "../../src/core/ops";
 import type { Seg } from "../../src/core/types";
-import type { FromWebview, OpTarget, ToWorker } from "../../src/shared/protocol";
+import type { FromWebview, FromWorker, OpTarget, ToWorker } from "../../src/shared/protocol";
 import { isSaveKey, isUndoRedoKey } from "../../src/webview/query";
 import {
-  attachWorker, clearQuery, hitPaths, nextHit, queryMode, requestOp, rerun, revealHit, version,
+  attachWorker, clearQuery, savePlaces, hitPaths, nextHit, queryMode, requestOp, rerun, revealHit, version,
   tableCache, error, hits, note, onHost, onWorkerMessage, panelEdit, resultSel, runQuery, saveEdit, searching, selected, setHost, stats, table, tableCol,
   tableFilters, tableSel, tableSort, tooLarge, view, type PanelEdit,
 } from "../../src/webview/state";
@@ -412,5 +414,74 @@ describe("Go to Path", () => {
   test("a note from the worker is shown", () => {
     onWorkerMessage({ t: "changed", total: 3, focus: 0, note: 'No "x" in $' });
     expect(note.value).toBe('No "x" in $');
+  });
+});
+
+describe("remember the place", () => {
+  const toW: ToWorker[] = [];
+  const stats1 = { bytes: 11, nodes: 6, parseMs: 1 };
+  beforeEach(() => {
+    attachWorker({ postMessage: (m: ToWorker) => toW.push(m) } as unknown as Worker);
+    toW.length = 0;
+    batch(() => { stats.value = null; view.value = "tree"; table.value = null; selected.value = 0; });
+  });
+  const places = () => toW.filter((m) => m.t === "place");
+  const first = (place: Place) => onHost({ t: "file", bytes: new Uint8Array(), kind: "json", defaultView: "auto", place });
+
+  test("a file opened again: the worker loads it with the place; its focus is selected; a remembered Tree wins over auto", () => {
+    first({ open: [["users"]], sel: ["users", 2], view: "tree" });
+    expect(toW[0]).toMatchObject({ t: "load", place: { open: [["users"]], sel: ["users", 2] } });
+    expect(toW[0]).not.toHaveProperty("keep");
+    toW.length = 0;
+    onWorkerMessage({ t: "loaded", stats: stats1, total: 9, tabularRoot: true, focus: 3 });
+    expect(selected.value).toBe(3);
+    expect(toW.some((m) => m.t === "table")).toBe(false);
+    expect(view.value).toBe("tree");
+  });
+
+  test("a remembered Table opens the same list", () => {
+    first({ open: [], sel: null, view: "table", table: ["users"] });
+    toW.length = 0;
+    onWorkerMessage({ t: "loaded", stats: stats1, total: 9, tabularRoot: false });
+    expect(toW.filter((m) => m.t === "table")).toEqual([{ t: "table", path: ["users"] }]); // (the breadcrumbs ask for ancestors too)
+  });
+
+  test("savePlaces asks the worker 500 ms after the last change, once", () => {
+    vi.useFakeTimers();
+    const stop = savePlaces();
+    try {
+      stats.value = stats1;
+      vi.advanceTimersByTime(500);
+      toW.length = 0;
+      selected.value = 2;
+      vi.advanceTimersByTime(300);
+      selected.value = 4;
+      vi.advanceTimersByTime(499);
+      expect(places()).toEqual([]);
+      vi.advanceTimersByTime(1);
+      expect(places()).toEqual([{ t: "place", selected: 4 }]);
+    } finally { stop(); vi.useRealTimers(); }
+  });
+
+  test("savePlaces sends nothing before a file has loaded", () => {
+    vi.useFakeTimers();
+    const stop = savePlaces();
+    try {
+      selected.value = 5;
+      vi.advanceTimersByTime(1000);
+      expect(places()).toEqual([]);
+    } finally { stop(); vi.useRealTimers(); }
+  });
+
+  test("the worker's place goes to the host with the view; the table path only in Table view", () => {
+    const answer: FromWorker = { t: "place", open: [["users"]], sel: ["users", 1] };
+    onWorkerMessage(answer);
+    expect(sent.at(-1)).toEqual({ t: "place", place: { open: [["users"]], sel: ["users", 1], view: "tree" } });
+    batch(() => { table.value = { path: ["users"], columns: ["a"] }; view.value = "table"; });
+    onWorkerMessage(answer);
+    expect(sent.at(-1)).toEqual({ t: "place", place: { open: [["users"]], sel: ["users", 1], view: "table", table: ["users"] } });
+    view.value = "results";
+    onWorkerMessage(answer);
+    expect(sent.at(-1)).toEqual({ t: "place", place: { open: [["users"]], sel: ["users", 1], view: "tree" } });
   });
 });

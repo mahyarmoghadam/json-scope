@@ -2,7 +2,7 @@ import { render } from "preact";
 import type { FromWebview, ToWebview } from "../shared/protocol";
 import { App } from "./App";
 import { isUndoRedoKey } from "./query";
-import { attachWorker, fail, onHost, setHost } from "./state";
+import { attachWorker, fail, onHost, savePlaces, setHost } from "./state";
 import "./styles.css";
 
 declare function acquireVsCodeApi(): { postMessage(m: FromWebview): void };
@@ -25,6 +25,7 @@ fetch(document.body.dataset.worker!)
   })
   .then((src) => {
     attachWorker(new Worker(URL.createObjectURL(new Blob([src], { type: "text/javascript" }))));
+    savePlaces();
     window.addEventListener("message", (e: MessageEvent<ToWebview>) => onHost(e.data));
     vscode.postMessage({ t: "ready" });
   })

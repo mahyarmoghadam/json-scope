@@ -1,5 +1,6 @@
 // Types only: the extension host imports this type-only (ruling R7).
 import type { TreeOp } from "../core/ops";
+import type { Place } from "../core/places";
 import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueType } from "../core/types";
 
 export type ToWorker =
@@ -44,7 +45,8 @@ export type FromWorker =
   | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; types: (ValueType | "")[][]; sourceIndex: number[] };
 // host <-> webview
 // `keep`: the file changed on disk; reload it keeping the view, selection, table state and search.
-export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table"; keep?: true } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" | "nextMatch" | "previousMatch" } | { t: "goTo"; paths: Seg[][] } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
+// `place`: the first load of a file opened before: where the user was then.
+export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table"; keep?: true; place?: Place } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" | "nextMatch" | "previousMatch" } | { t: "goTo"; paths: Seg[][] } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
   // `undo`: from undo/redo, so an editor open in the webview stays open. `line`: a whole JSONL line (see ToWorker edit).
   // `op`: a structural change (delete, rename, add, or its undo/redo) for the worker to apply; `path`, `json` then unused.
   | { t: "edited"; path: Seg[]; json: string; undo?: true; line?: number; op?: TreeOp } | { t: "editError"; message: string }
@@ -64,5 +66,5 @@ export type OpContext = {
 export type CopyWhat = "path" | "jspath" | "value" | "key";
 /** A tree row by index; or a value by path (search result), optionally a table cell's column of the element there. */
 export type CopyTarget = { index: number } | { path: Seg[]; col?: string };
-export type FromWebview = { t: "ready" } | { t: "op"; op: OpName; target: OpTarget } | { t: "copy"; text: string } | { t: "openText"; text: string; json: boolean } | { t: "edit"; path: Seg[]; json: string } | { t: "openAsText"; line?: number; column?: number } | { t: "stats"; stats: Stats } | { t: "warn"; message: string }
+export type FromWebview = { t: "ready" } | { t: "place"; place: Place } | { t: "op"; op: OpName; target: OpTarget } | { t: "copy"; text: string } | { t: "openText"; text: string; json: boolean } | { t: "edit"; path: Seg[]; json: string } | { t: "openAsText"; line?: number; column?: number } | { t: "stats"; stats: Stats } | { t: "warn"; message: string }
   | { t: "save" }; // Ctrl+S in an open editor, after its edit was applied

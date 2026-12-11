@@ -5,7 +5,7 @@ import { applyRecord, makeEdit, recordOf, type EditRecord } from "../core/docume
 import { jsonError } from "../core/edit";
 import type { How } from "../core/format";
 import { formatJsonPath } from "../core/path";
-import { isPath } from "../core/places";
+import { isPath, isPlace, remember, type Place } from "../core/places";
 import type { Seg, Stats } from "../core/types";
 import type { FromWebview, OpName, OpTarget, ToWebview } from "../shared/protocol";
 import { backupId, JsonScopeDocument, kindOf } from "./document";
@@ -55,6 +55,9 @@ const OPS: readonly OpName[] = ["delete", "renameKey", "addProperty", "addItem",
 
 /** How long after the last change event the file is checked: a file written in several bursts reloads once. */
 export const RELOAD_DELAY_MS = 300;
+
+/** The workspaceState key of the places. */
+const PLACES = "places";
 
 /** Resolves true once `panel` is the active editor (false after a second). */
 function activeSoon(panel: vscode.WebviewPanel): Promise<boolean> {
@@ -118,7 +121,14 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
       `${vscode.workspace.asRelativePath(uri)} changed on disk since JSON Scope read it. Overwrite it?`, { modal: true }, "Overwrite",
     )) === "Overwrite";
 
-  constructor(private readonly extensionUri: vscode.Uri, private readonly status: vscode.StatusBarItem) {}
+  /** `memento`: the workspace storage, where each file's place is kept under PLACES (read by the integration tests). */
+  constructor(private readonly extensionUri: vscode.Uri, private readonly status: vscode.StatusBarItem, readonly memento: vscode.Memento) {}
+
+  /** The places of the most recently used files, most recent last (see core/places). */
+  private places(): [string, Place][] {
+    const list = this.memento.get<unknown>(PLACES);
+    return Array.isArray(list) ? list.filter((e): e is [string, Place] => Array.isArray(e) && typeof e[0] === "string" && isPlace(e[1])) : [];
+  }
 
   async openCustomDocument(uri: vscode.Uri, context: vscode.CustomDocumentOpenContext): Promise<JsonScopeDocument> {
     const doc = await JsonScopeDocument.create(uri, context.backupId);
@@ -397,7 +407,7 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
   }
 
   /** Sends the document's content (unsaved edits included) to the webview, or why it cannot be shown. */
-  private async load(panel: vscode.WebviewPanel, doc: JsonScopeDocument, keep = false): Promise<void> {
+  private async load(panel: vscode.WebviewPanel, doc: JsonScopeDocument, keep = false, place?: Place): Promise<void> {
     let bytes: Uint8Array;
     doc.loads++;
     try {
@@ -416,7 +426,7 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     // readFile returns a Node Buffer; postMessage would serialize it via Buffer.toJSON as a JSON array of numbers
     // (seconds per MB, and the webview gets no bytes). A plain Uint8Array view of the same memory is sent as binary.
     const view = new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    this.post({ t: "file", bytes: view, kind: doc.kind, defaultView, ...(keep ? { keep: true as const } : {}) }, panel);
+    this.post({ t: "file", bytes: view, kind: doc.kind, defaultView, ...(keep ? { keep: true as const } : {}), ...(place ? { place } : {}) }, panel);
   }
 
   resolveCustomEditor(doc: JsonScopeDocument, panel: vscode.WebviewPanel): void {
@@ -466,7 +476,11 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     const lineOrNone = (n: unknown) => (Number.isInteger(n) && (n as number) >= 1 ? (n as number) : undefined);
     switch (m.t) {
       case "ready":
-        return this.load(panel, doc);
+        // The panel's first load: where the user was the last time (Revert and reloads keep their own behavior).
+        return this.load(panel, doc, false, this.places().find(([u]) => u === uri.toString())?.[1]);
+      case "place":
+        if (!isPlace(m.place)) return;
+        return this.memento.update(PLACES, remember(this.places(), uri.toString(), m.place));
       case "copy":
         if (typeof m.text !== "string") return;
         await vscode.env.clipboard.writeText(m.text);

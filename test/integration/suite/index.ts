@@ -783,6 +783,25 @@ const tests: [string, () => Promise<void>][] = [
     await vscode.commands.executeCommand("jsonScope.goToPath", "$.result");
     await vscode.commands.executeCommand("jsonScope.goToPath", "$..x");
   }],
+  ["remember the place: stored for an opened file, sent with the file when it is opened again", async () => {
+    const uri = tempFile("place.json", smallJson());
+    const { p } = await openDoc(uri);
+    const stored = () => (p.memento.get("places") as [string, unknown][] | undefined)?.find(([u]) => u === uri.toString())?.[1];
+    await waitFor(() => stored() !== undefined, "the place to be stored");
+    assert.deepStrictEqual(stored(), { open: [], sel: ["result"], view: "tree" });
+    const place = { open: [["result"], ["result", "items"]], sel: ["result", "items", 2], view: "tree" };
+    await p.memento.update("places", [[uri.toString(), place]]);
+    const posted: { t: string; place?: unknown }[] = [], post = p.post;
+    p.post = (m: { t: string }, panel: unknown) => { posted.push(m); return post.call(p, m, panel); };
+    try {
+      await openDoc(uri);
+      await waitFor(() => posted.some((m) => m.t === "file"), "the file to be sent");
+      assert.deepStrictEqual(posted.find((m) => m.t === "file")!.place, place);
+      // The restored selection is saved back (the same place).
+      await new Promise((r) => setTimeout(r, 1500));
+      assert.deepStrictEqual(stored(), place);
+    } finally { p.post = post; }
+  }],
   ["search: Next and Previous Match are commands; F3 is the view's own key, not a VS Code keybinding", async () => {
     const all = await vscode.commands.getCommands(true);
     const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;

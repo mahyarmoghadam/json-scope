@@ -1,5 +1,6 @@
 import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import { jsonError, minifyJson } from "../core/edit";
+import type { Place } from "../core/places";
 import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueType } from "../core/types";
 import { shiftPath, type TreeOp } from "../core/ops";
 import type { CopyTarget, FromWebview, FromWorker, OpContext, OpName, OpTarget, ToWebview, ToWorker } from "../shared/protocol";
@@ -142,6 +143,8 @@ let worker: Worker | null = null;
 let host: (m: FromWebview) => void = () => {};
 let nextReq = 0, windowReq = 0, queryReq = 0, tableReq = 0, valueReq = 0;
 let defaultView: "auto" | "tree" | "table" = "auto";
+/** The place sent with the file being loaded (a file opened again): its view is restored once it loads. */
+let placed: Place | null = null;
 /** Loads sent to the worker and not answered yet; a reload's table meta is on its way (`keepTable`). */
 let loadsInFlight = 0, keepTable = false;
 /** The last query run, to run it again on the new content after a reload. */
@@ -187,11 +190,13 @@ export function onHost(m: ToWebview): void {
     opBusy = false; // an operation still waiting belonged to the old content
     kind.value = m.kind;
     defaultView = m.defaultView;
+    placed = keep ? null : m.place ?? null;
     const bytes = m.bytes.slice().buffer; // the host's Uint8Array may be a view: give the worker its own buffer
     // While an earlier load is unanswered, `selected` indexes a tree the worker no longer has: -1 keeps its last place.
     const sel = loadsInFlight > 0 ? -1 : selected.peek();
     loadsInFlight++;
-    worker?.postMessage({ t: "load", bytes, kind: m.kind, ...(keep ? { keep: { selected: sel } } : {}) } satisfies ToWorker, [bytes]);
+    const place = placed && { place: { open: placed.open, sel: placed.sel } };
+    worker?.postMessage({ t: "load", bytes, kind: m.kind, ...(keep ? { keep: { selected: sel } } : {}), ...place } satisfies ToWorker, [bytes]);
   } else if (m.t === "tooLarge") tooLarge.value = m.bytes;
   else if (m.t === "error") fail(m.message);
   else if (m.t === "copyRow") toWorker({ ...m, t: "copy" });
@@ -238,17 +243,21 @@ function onWorker(m: FromWorker): void {
           rowCache.value = new Map();
           version.value++; // the value panel and the table read their data again
           selected.value = m.focus ?? Math.min(selected.peek(), Math.max(0, m.total - 1));
-        }
+        } else if (m.focus !== undefined) selected.value = m.focus;
       });
-      const t = table.peek();
+      const t = table.peek(), p = placed;
+      placed = null;
       if (again) {
         if (t) { keepTable = true; toWorker({ t: "table", path: t.path }); }
         rerunQuery();
+      } else if (p) {
+        if (p.view === "table") toWorker({ t: "table", path: p.table ?? [] }); // a remembered Tree wins over defaultView
       } else if (defaultView === "table" || (defaultView === "auto" && m.tabularRoot)) toWorker({ t: "table", path: [] });
       return toHost({ t: "stats", stats: m.stats });
     }
     case "parseError":
       loadsInFlight = Math.max(0, loadsInFlight - 1);
+      placed = null;
       keepTable = false;
       batch(() => { stats.value = m.stats; error.value = m.error; });
       return toHost({ t: "stats", stats: m.stats });
@@ -275,6 +284,11 @@ function onWorker(m: FromWorker): void {
         selected.value = m.focus ?? Math.min(selected.value, Math.max(0, m.total - 1));
       });
     case "warn": return toHost({ t: "warn", message: m.message });
+    case "place": {
+      // Results is shown over the tree: remembered as Tree.
+      const t = view.peek() === "table" ? table.peek() : null;
+      return toHost({ t: "place", place: { open: m.open, sel: m.sel, view: t ? "table" : "tree", ...(t ? { table: t.path } : {}) } });
+    }
     case "copyText": return toHost({ t: "copy", text: m.text });
     case "openText": return toHost(m);
     case "value":
@@ -585,3 +599,21 @@ effect(() => {
 
 // The deep-expand confirm bar belongs to the tree.
 effect(() => { if (view.value !== "tree") confirmDeep.value = null; });
+
+export const PLACE_DELAY_MS = 500;
+
+/**
+ * Keeps the host's copy of the place up to date: PLACE_DELAY_MS after the selection, view, table, rows or content last
+ * changed, asks the worker for it (its answer goes on to the host). No answer without a tree (a file that failed to
+ * parse), so a good place saved before stays. Returns the stop function.
+ */
+export function savePlaces(): () => void {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const stop = effect(() => {
+    void [selected.value, view.value, table.value, total.value, version.value];
+    if (!stats.value) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => toWorker({ t: "place", selected: selected.peek() }), PLACE_DELAY_MS);
+  });
+  return () => { stop(); clearTimeout(timer); };
+}

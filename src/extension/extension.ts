@@ -57,7 +57,7 @@ const COPY_COMMANDS = { path: "jsonScope.copyPath", jspath: "jsonScope.copyJsPat
 
 export function activate(context: vscode.ExtensionContext): JsonScopeEditorProvider {
   const status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Right, 100);
-  const provider = new JsonScopeEditorProvider(context.extensionUri, status);
+  const provider = new JsonScopeEditorProvider(context.extensionUri, status, context.workspaceState);
   const options = { webviewOptions: { retainContextWhenHidden: true }, supportsMultipleEditorsPerDocument: false };
   const toWebview = (name: CommandName) => () => provider.post({ t: "command", name });
 
