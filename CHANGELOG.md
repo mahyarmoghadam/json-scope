@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0 — 2026-12-21
+
+- **Remembers your place.** Reopen a file, or restart VS Code, and it comes back with the same nodes expanded, the same row selected and scrolled into view, and the same view (Tree or Table). Kept per file in the workspace, for the last 50 files.
+- A remembered Table wins over the **Default View** setting; the setting decides for files you have not opened before.
+- If the file changed meanwhile, the selection falls back to the nearest parent that still exists. A renamed or moved file starts fresh.
+
 ## 0.10.0 — 2026-12-10
 
 - **Go to Path.** `Ctrl+G` in a JSON Scope editor (or **Go to Path** in the Command Palette): type or paste a path and the tree opens at its value. Accepts `$.orders[3].customer` and `$['a b']` (Copy Path), `data.orders[3]` (Copy JS Path), `orders[3].customer`, `orders.3.customer` and JSON Pointers such as `/orders/3/customer`. The box offers the last path again.
