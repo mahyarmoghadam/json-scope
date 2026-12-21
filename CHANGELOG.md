@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.12.0 — 2026-12-21
+
+- **One path bar.** The Tree view's breadcrumb and bottom bar are now one bar at the top: the selected path (click a part to go there), its type and size, and the Copy Path, Copy JS Path, Copy Value and Copy Key buttons.
+- **Type a path in the bar.** Click the bar, or press `Enter` on its last part, and type a path: the same forms and messages as **Go to Path** (`Ctrl+G`). `Enter` goes there, `Esc` cancels.
+- **Keyboard shortcut help.** `?` (outside text boxes), the keyboard button in the toolbar or **JSON Scope: Keyboard Shortcuts** shows every shortcut, grouped into Navigate, Search and Edit.
+
 ## 0.11.0 — 2026-12-21
 
 - **Remembers your place.** Reopen a file, or restart VS Code, and it comes back with the same nodes expanded, the same row selected and scrolled into view, and the same view (Tree or Table). Kept per file in the workspace, for the last 50 files.
