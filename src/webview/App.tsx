@@ -1,9 +1,9 @@
 import { useEffect, useRef } from "preact/hooks";
-import { Breadcrumbs } from "./Breadcrumbs";
 import { ErrorView } from "./ErrorView";
-import { Inspector } from "./Inspector";
+import { Help } from "./Help";
+import { PathBar } from "./PathBar";
 import { Results } from "./Results";
-import { confirmDeep, error, fatal, panelOpen, stats, table, toggle, tooLarge, view } from "./state";
+import { confirmDeep, error, fatal, helpOpen, panelOpen, stats, table, toggle, tooLarge, view } from "./state";
 import { Table } from "./Table";
 import { Toolbar } from "./Toolbar";
 import { Tree } from "./Tree";
@@ -35,13 +35,13 @@ export function App() {
   return (
     <div class="app">
       <Toolbar />
-      {tree && <Breadcrumbs />}
+      {tree && <PathBar />}
       {pending !== null && <ConfirmDeep index={pending} />}
       <main class="content">
         {tree ? <Tree /> : v === "table" ? <Table key={JSON.stringify(table.value?.path)} /> : <Results />}
       </main>
       {panelOpen.value && <ValuePanel />}
-      {tree && <Inspector />}
+      {helpOpen.value && <Help />}
     </div>
   );
 }

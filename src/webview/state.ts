@@ -1,5 +1,6 @@
 import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import { jsonError, minifyJson } from "../core/edit";
+import { pathsOf } from "../core/path";
 import type { Place } from "../core/places";
 import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueType } from "../core/types";
 import { shiftPath, type TreeOp } from "../core/ops";
@@ -15,6 +16,8 @@ export const selected = signal(0);
 export const selectedPath = signal<Crumb[]>([]);
 /** True while the ancestors of the selected row are still being looked up (selectedPath then holds only the row). */
 export const pathPending = signal(false);
+/** The keyboard shortcut help is open. */
+export const helpOpen = signal(false);
 /** A failure outside JSON parsing (worker could not load or crashed); shown instead of the tree. */
 export const fatal = signal<string | null>(null);
 export const view = signal<"tree" | "table" | "results">("tree");
@@ -221,14 +224,12 @@ export function onHost(m: ToWebview): void {
     if (e) panelEdit.value = { ...e, saving: false, error: m.message };
     if (e?.cell) showNote(m.message);
   }
-  else if (m.t === "goTo") {
-    view.value = "tree";
-    toWorker({ t: "goTo", paths: m.paths });
-  }
+  else if (m.t === "goTo") goToPaths(m.paths);
   else if (m.t === "command") {
     if (m.name === "tree") view.value = "tree";
     else if (m.name === "table") showTable();
     else if (m.name === "nextMatch" || m.name === "previousMatch") nextHit(m.name === "nextMatch" ? 1 : -1);
+    else if (m.name === "shortcuts") helpOpen.value = true;
     else focusQuery(m.name);
   }
 }
@@ -620,4 +621,17 @@ export function savePlaces(): () => void {
     timer = setTimeout(() => toWorker({ t: "place", selected: selected.peek() }), PLACE_DELAY_MS);
   });
   return () => { stop(); clearTimeout(timer); };
+}
+
+function goToPaths(paths: Seg[][]): void {
+  view.value = "tree";
+  toWorker({ t: "goTo", paths });
+}
+
+/** The path bar: a typed path goes where Ctrl+G would take it. Returns Ctrl+G's message for an invalid path. */
+export function goToTyped(text: string): string | null {
+  const paths = pathsOf(text);
+  if (!Array.isArray(paths)) return paths.error;
+  goToPaths(paths);
+  return null;
 }

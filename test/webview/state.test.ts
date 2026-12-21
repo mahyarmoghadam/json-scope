@@ -4,11 +4,12 @@ import type { Place } from "../../src/core/places";
 import type { TreeOp } from "../../src/core/ops";
 import type { Seg } from "../../src/core/types";
 import type { FromWebview, FromWorker, OpTarget, ToWorker } from "../../src/shared/protocol";
+import { pathsOf } from "../../src/core/path";
 import { isSaveKey, isUndoRedoKey } from "../../src/webview/query";
 import {
   attachWorker, clearQuery, savePlaces, hitPaths, nextHit, queryMode, requestOp, rerun, revealHit, version,
   tableCache, error, hits, note, onHost, onWorkerMessage, panelEdit, resultSel, runQuery, saveEdit, searching, selected, setHost, stats, table, tableCol,
-  tableFilters, tableSel, tableSort, tooLarge, view, type PanelEdit,
+  tableFilters, tableSel, tableSort, tooLarge, view, goToTyped, helpOpen, type PanelEdit,
 } from "../../src/webview/state";
 
 const sent: FromWebview[] = [];
@@ -523,5 +524,36 @@ describe("remember the place", () => {
     onHost({ t: "file", bytes: new Uint8Array(), kind: "json", defaultView: "tree" });
     onWorkerMessage({ t: "loaded", stats: stats1, total: 9, tabularRoot: false });
     expect(selected.value).toBe(0);
+  });
+});
+
+describe("path bar and shortcut help", () => {
+  const toW: ToWorker[] = [];
+  beforeEach(() => {
+    attachWorker({ postMessage: (m: ToWorker) => toW.push(m) } as unknown as Worker);
+    toW.length = 0;
+    view.value = "table";
+    helpOpen.value = false;
+  });
+
+  test("a typed path goes there as Ctrl+G does: the tree, with the readings of pathsOf", () => {
+    expect(goToTyped(" $.orders[3].customer ")).toBeNull();
+    expect(view.value).toBe("tree");
+    expect(toW).toEqual([{ t: "goTo", paths: [["orders", 3, "customer"]] }]);
+    toW.length = 0;
+    expect(goToTyped("data.x")).toBeNull();
+    expect(toW).toEqual([{ t: "goTo", paths: [["x"], ["data", "x"]] }]);
+  });
+
+  test("an invalid path returns Ctrl+G's message and goes nowhere", () => {
+    const p = pathsOf("$..x");
+    expect(goToTyped("$..x")).toBe(Array.isArray(p) ? "valid?" : p.error);
+    expect(toW).toEqual([]);
+    expect(view.value).toBe("table");
+  });
+
+  test("the Keyboard Shortcuts command opens the help", () => {
+    onHost({ t: "command", name: "shortcuts" });
+    expect(helpOpen.value).toBe(true);
   });
 });

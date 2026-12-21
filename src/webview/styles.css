@@ -17,30 +17,42 @@ button {
   cursor: pointer;
 }
 button:hover { background: var(--vscode-button-hoverBackground); }
-button.secondary, .inspector button, .crumbs button {
+button.secondary, .pathbar button, .crumbs button {
   color: var(--vscode-button-secondaryForeground);
   background: var(--vscode-button-secondaryBackground);
 }
-button.secondary:hover, .inspector button:hover, .crumbs button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+button.secondary:hover, .pathbar button:hover, .crumbs button:hover { background: var(--vscode-button-secondaryHoverBackground); }
 button:disabled { opacity: 0.5; cursor: default; }
+button.icon { padding: 2px 4px; }
 .codicon { vertical-align: middle; }
 
 .app { display: flex; flex-direction: column; height: 100vh; }
 .content { flex: 1; min-height: 0; display: flex; }
 .loading { padding: 8px 12px; color: var(--vscode-descriptionForeground); }
 
-.crumbs {
-  display: flex; align-items: center; flex-wrap: nowrap; overflow: hidden;
-  height: 22px; padding: 0 8px; white-space: nowrap;
+/* The Tree view's one bar: crumbs (or the path box), then type and size, then the copy buttons. */
+.pathbar {
+  display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 1px 8px;
   border-bottom: 1px solid var(--vscode-panel-border);
+}
+/* In narrow panes the type and size give way before the path. */
+.pathbar .meta { flex: 0 100 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--vscode-descriptionForeground); white-space: nowrap; }
+.pathbar .actions { flex: none; display: flex; gap: 2px; }
+.crumbs {
+  flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: nowrap; overflow: hidden;
+  height: 22px; white-space: nowrap; cursor: text;
   color: var(--vscode-breadcrumb-foreground);
 }
+.crumbs button { cursor: pointer; }
+.path-edit { position: relative; flex: 1; min-width: 0; }
+.path-edit input { width: 100%; }
 .crumbs button { background: none; border: none; padding: 0 2px; color: inherit; }
 .crumbs button:hover { background: none; color: var(--vscode-breadcrumb-focusForeground); }
 .crumbs [aria-current] { color: var(--vscode-breadcrumb-activeSelectionForeground); }
-/* Deep paths: ancestors shrink and clip so the selected (last) crumb stays visible. */
-.crumb { min-width: 0; overflow: hidden; }
-.crumb:last-child { flex: none; }
+/* Deep paths: ancestors shrink and clip first so the selected (last) crumb stays visible; a long last key ends in … */
+.crumb { display: flex; align-items: center; flex: 0 1000 auto; min-width: 0; overflow: hidden; }
+.crumb:last-child { flex: 0 1 auto; }
+.crumb button { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 
 .confirm {
   display: flex; align-items: center; gap: 8px; padding: 4px 8px;
@@ -90,13 +102,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .t-boolean, .t-null { color: var(--vscode-debugTokenExpression-boolean); }
 .t-invalid { color: var(--vscode-errorForeground); }
 
-.inspector {
-  display: flex; align-items: center; gap: 12px; min-height: 22px; padding: 2px 8px;
-  border-top: 1px solid var(--vscode-panel-border);
-}
-.inspector .path { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.inspector .meta { color: var(--vscode-descriptionForeground); white-space: nowrap; }
-.inspector .actions { display: flex; gap: 4px; }
 
 .value-panel {
   position: relative; flex: none; display: flex; flex-direction: column;
@@ -274,6 +279,31 @@ input[aria-invalid="true"] { border-color: var(--vscode-inputValidation-errorBor
     position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
     overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
+}
+
+/* Keyboard shortcut help: a native modal dialog. */
+.help {
+  width: min(640px, calc(100% - 32px)); max-height: calc(100% - 32px); box-sizing: border-box; padding: 0 16px 12px; overflow: auto;
+  color: var(--vscode-editorWidget-foreground, var(--vscode-foreground));
+  background: var(--vscode-editorWidget-background);
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-contrastBorder, transparent));
+  box-shadow: 0 2px 8px var(--vscode-widget-shadow, transparent);
+}
+.help::backdrop { background: rgba(0, 0, 0, 0.3); }
+.help-head {
+  position: sticky; top: 0; display: flex; align-items: center; justify-content: space-between; padding: 8px 0;
+  background: var(--vscode-editorWidget-background);
+}
+.help h2 { margin: 0; font-size: 1.1em; }
+.help h3 { margin: 12px 0 4px; font-size: 1em; color: var(--vscode-descriptionForeground); }
+.help table { width: 100%; border-collapse: collapse; }
+.help th { width: 40%; padding: 2px 12px 2px 0; text-align: left; font-weight: normal; vertical-align: top; }
+.help td { padding: 2px 0; }
+.help kbd {
+  font-family: inherit; padding: 0 4px; border-radius: 3px;
+  color: var(--vscode-keybindingLabel-foreground, inherit);
+  background: var(--vscode-keybindingLabel-background, transparent);
+  border: 1px solid var(--vscode-keybindingLabel-border, var(--vscode-panel-border));
 }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none; animation: none !important; } }

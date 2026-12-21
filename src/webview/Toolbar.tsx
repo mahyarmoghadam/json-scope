@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { debounce, statsText } from "./query";
-import { clearQuery, focusQuery, hits, LARGE_BYTES, nextHit, note, panelOpen, queryError, queryMode, runQuery, showTable, stats, tableTarget, view, type QueryMode } from "./state";
+import { isTyping } from "./shortcuts";
+import { clearQuery, focusQuery, helpOpen, hits, LARGE_BYTES, nextHit, note, panelOpen, queryError, queryMode, runQuery, showTable, stats, tableTarget, view, type QueryMode } from "./state";
 
 const MODES: { mode: QueryMode; label: string; placeholder: string }[] = [
   { mode: "search", label: "Search", placeholder: "Search keys and values" },
@@ -22,6 +23,8 @@ export function Toolbar() {
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); focusQuery("search"); }
       else if (e.key === "F3" && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); nextHit(e.shiftKey ? -1 : 1); }
+      // ? is typing in a text box (JSONPath filters use it), a shortcut anywhere else.
+      else if (e.key === "?" && !e.ctrlKey && !e.metaKey && !e.altKey && !isTyping(e.target)) { e.preventDefault(); helpOpen.value = true; }
     };
     window.addEventListener("keydown", onKey);
     return () => { window.removeEventListener("keydown", onKey); later.cancel(); };
@@ -96,6 +99,10 @@ export function Toolbar() {
           <span class="codicon codicon-layout-panel" aria-hidden="true" /> <span class="btn-label">Value</span>
         </button>
       </div>
+      <button type="button" class="secondary icon" aria-label="Keyboard shortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)"
+        onClick={() => { helpOpen.value = true; }}>
+        <span class="codicon codicon-keyboard" aria-hidden="true" />
+      </button>
       {s && <span class="stats">{statsText(s)}</span>}
     </header>
   );

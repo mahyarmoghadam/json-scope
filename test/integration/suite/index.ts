@@ -812,6 +812,20 @@ const tests: [string, () => Promise<void>][] = [
       assert.ok(!keys.some((b) => b.command === command), `${command} has no keybinding`);
     }
   }],
+  ["shortcut help: Keyboard Shortcuts is a command without a keybinding (? is the view's own key), sent to the view", async () => {
+    assert.ok((await vscode.commands.getCommands(true)).includes("jsonScope.showShortcuts"), "registered");
+    const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;
+    const cmd = (pkg.contributes.commands as { command: string; title: string; category: string }[]).find((c) => c.command === "jsonScope.showShortcuts");
+    assert.deepStrictEqual(cmd && [cmd.title, cmd.category], ["Keyboard Shortcuts", "JSON Scope"]);
+    assert.ok(!(pkg.contributes.keybindings as { command: string }[]).some((b) => b.command === "jsonScope.showShortcuts"), "no keybinding");
+    const { p } = await openDoc(tempFile("help.json", smallJson()));
+    const posted: unknown[] = [], post = p.post;
+    p.post = (m: unknown, panel: unknown) => { posted.push(m); return post.call(p, m, panel); };
+    try {
+      await vscode.commands.executeCommand("jsonScope.showShortcuts");
+      assert.deepStrictEqual(posted, [{ t: "command", name: "shortcuts" }]);
+    } finally { p.post = post; }
+  }],
   ["jsonc: .jsonc and .json5 have the open entries", async () => {
     const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;
     const viewer = (pkg.contributes.customEditors as { viewType: string; selector: { filenamePattern: string }[] }[]).find((e) => e.viewType === "jsonScope.viewer")!;
