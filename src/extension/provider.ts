@@ -6,6 +6,7 @@ import { jsonError } from "../core/edit";
 import type { How } from "../core/format";
 import { formatJsonPath } from "../core/path";
 import { isPath, isPlace, remember, type Place } from "../core/places";
+import { rowTemplate } from "../core/table";
 import type { Seg, Stats } from "../core/types";
 import type { FromWebview, OpName, OpTarget, ToWebview } from "../shared/protocol";
 import { backupId, JsonScopeDocument, kindOf } from "./document";
@@ -198,7 +199,7 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
     } else if (op !== "delete" && op !== "deleteRow") {
       const object = op === "addProperty" || (op === "addTop" && t.type === "object" && doc.kind === "json");
       if (object && (key = await opPrompt.key()) === undefined) return false;
-      const prefill = op === "addRow" && t.cols?.length ? `{${t.cols.map((c) => `${JSON.stringify(c)}: null`).join(", ")}}` : "null";
+      const prefill = op === "addRow" && t.cols?.length ? rowTemplate(t.cols) : "null";
       if ((json = (await opPrompt.value(prefill))?.trim()) === undefined || jsonError(json)) return false;
     }
     return this.enqueue(doc, async () => {

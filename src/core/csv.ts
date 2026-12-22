@@ -1,4 +1,4 @@
-import { cellOf } from "./table";
+import { cellOf, colLabel } from "./table";
 
 const isRaw = (v: unknown) => JSON.isRawJSON(v);
 /** Text gathered before it is encoded: far below V8's string limit (~512M chars), however few rows that takes. */
@@ -21,7 +21,7 @@ const line = (fields: string[]) => (fields.join(",") || '""') + "\r\n";
 
 /** The header and the rows `idx` of `arr` (the table's view, in its order) as UTF-8 CSV with a BOM and CRLF line ends. */
 export function toCsv(arr: unknown[], cols: string[], idx: number[]): Uint8Array {
-  const enc = new TextEncoder(), parts: Uint8Array[] = [enc.encode("﻿" + line(cols.map(csvField)))];
+  const enc = new TextEncoder(), parts: Uint8Array[] = [enc.encode("\uFEFF" + line(cols.map((c) => csvField(colLabel(c)))))];
   // Encoded a piece at a time: the rows never become one large string.
   let s = "";
   for (const i of idx) {

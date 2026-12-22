@@ -23,7 +23,7 @@ export type ToWorker =
   | { t: "edit"; path: Seg[]; json: string; line?: number }
   // The file had a structural change (delete, rename, add, or its undo): update the data, tree, table and search hits.
   | { t: "apply"; op: TreeOp }
-  | { t: "table"; path: Seg[] } // [] = root
+  | { t: "table"; path: Seg[]; flat?: boolean; keep?: true } // [] = root; flat: nested objects as columns; keep: echoed in tableMeta
   | { t: "tableRows"; req: number; start: number; end: number; sort: { col: string; dir: 1 | -1 } | null; filters: Record<string, string> }
   // Export CSV: the open table's rows in this sort and with these filters (the ones it shows).
   | { t: "exportCsv"; sort: { col: string; dir: 1 | -1 } | null; filters: Record<string, string> };
@@ -43,7 +43,7 @@ export type FromWorker =
   | { t: "value"; req: number; path: Seg[]; shown: Shown | null } // null: nothing there (e.g. a table cell without that key)
   | { t: "openText"; text: string; json: boolean }
   // `keep`: the same table after a change (new path or columns): keep its sort, filters and selection.
-  | { t: "tableMeta"; path: Seg[]; columns: string[]; count: number; keep?: true }
+  | { t: "tableMeta"; path: Seg[]; columns: string[]; count: number; keep?: true; flat?: true }
   | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; types: (ValueType | "")[][]; sourceIndex: number[] }
   | { t: "csv"; bytes: Uint8Array; rows: number }
   | { t: "csvError"; message: string };

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
 import { debounce, statsText } from "./query";
 import { isTyping } from "./shortcuts";
-import { clearQuery, exportCsv, focusQuery, helpOpen, hits, LARGE_BYTES, nextHit, note, panelOpen, queryError, queryMode, runQuery, showTable, stats, table, tableTarget, view, type QueryMode } from "./state";
+import { clearQuery, exportCsv, focusQuery, helpOpen, hits, LARGE_BYTES, nextHit, note, panelOpen, queryError, queryMode, runQuery, showTable, stats, table, tableTarget, toggleFlat, view, type QueryMode } from "./state";
 
 const MODES: { mode: QueryMode; label: string; placeholder: string }[] = [
   { mode: "search", label: "Search", placeholder: "Search keys and values" },
@@ -100,9 +100,16 @@ export function Toolbar() {
         </button>
       </div>
       {v === "table" && table.value && (
-        <button type="button" class="secondary" title="Export the rows the table shows (its sort and filters) as CSV" onClick={exportCsv}>
-          <span class="codicon codicon-export" aria-hidden="true" /> <span class="btn-label">Export CSV…</span>
-        </button>
+        <>
+          <div class="seg">
+            <button type="button" aria-pressed={!!table.value.flat} title="Show nested objects as columns (customer.address.city)" onClick={toggleFlat}>
+              <span class="codicon codicon-list-flat" aria-hidden="true" /> <span class="btn-label">Flatten</span>
+            </button>
+          </div>
+          <button type="button" class="secondary" title="Export the rows the table shows (its sort and filters) as CSV" onClick={exportCsv}>
+            <span class="codicon codicon-export" aria-hidden="true" /> <span class="btn-label">Export CSV…</span>
+          </button>
+        </>
       )}
       <button type="button" class="secondary icon" aria-label="Keyboard shortcuts" aria-haspopup="dialog" title="Keyboard shortcuts (?)"
         onClick={() => { helpOpen.value = true; }}>

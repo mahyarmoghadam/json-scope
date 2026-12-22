@@ -557,7 +557,9 @@ const tests: [string, () => Promise<void>][] = [
     const { value } = p.opPrompt, prefills: string[] = [];
     p.opPrompt.value = async (prefill: string) => { prefills.push(prefill); return undefined; };
     await p.structural(doc, "addRow", { path: ["result", "items"], type: "array", key: "items", cols: ["id", "name"] });
-    assert.deepStrictEqual(prefills, ['{"id": null, "name": null}']);
+    // Flattened columns: the template nests them.
+    await p.structural(doc, "addRow", { path: ["result", "items"], type: "array", key: "items", cols: ["id", "\u0000c\u0000name", "\u0000c\u0000a\u0000city"] });
+    assert.deepStrictEqual(prefills, ['{"id": null, "name": null}', '{"id": null, "c": {"name": null, "a": {"city": null}}}']);
     p.opPrompt.value = value;
     await discard(uri);
   }],

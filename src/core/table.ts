@@ -6,14 +6,68 @@ const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object
 
 export const isTabular = (v: unknown): boolean => Array.isArray(v) && v.some(isObj);
 
-export function columnsOf(arr: unknown[]): string[] {
-  const keys = new Set<string>();
+/**
+ * A flattened column's id: its path inside the row, each key after a NUL. A top-level column's id is its key.
+ * shortcut: a real top-level key that starts with NUL and holds another NUL reads as a path; switch columns to Seg[] if that appears in real data.
+ */
+const SEP = "\u0000";
+/** A flattened column: a path of at least two keys (a top-level key that merely starts with NUL is a key). */
+const isNested = (col: string) => col.startsWith(SEP) && col.indexOf(SEP, 1) > 0;
+export const colPath = (col: string): string[] => (isNested(col) ? col.slice(1).split(SEP) : [col]);
+/** A column's shown name: `customer.address.city`; nested keys with a dot or quote, or empty, in quotes. */
+export const colLabel = (col: string): string =>
+  isNested(col) ? colPath(col).map((k) => (k === "" || /[."]/.test(k) ? JSON.stringify(k) : k)).join(".") : col;
+
+interface KeyNode { leaf: boolean; kids: Map<string, KeyNode> }
+
+/**
+ * The table's columns: the union of the elements' keys in first-seen order (plus "value" for non-object elements).
+ * `flat`: nested objects become columns of their keys at every depth, where the parent key was; arrays and {} stay one
+ * column; a key holding an object in some rows and not in others gets its own column too.
+ */
+export function columnsOf(arr: unknown[], flat = false): string[] {
+  const top: KeyNode = { leaf: false, kids: new Map() };
   let hasValue = false;
+  const walk = (o: Record<string, unknown>, node: KeyNode, deep: boolean) => {
+    for (const k of Object.keys(o)) {
+      let kid = node.kids.get(k);
+      if (!kid) node.kids.set(k, (kid = { leaf: false, kids: new Map() }));
+      const v = o[k];
+      if (deep && isObj(v) && Object.keys(v).length) walk(v, kid, deep);
+      else kid.leaf = true;
+    }
+  };
   for (const el of arr) {
-    if (isObj(el)) for (const k of Object.keys(el)) keys.add(k);
+    if (isObj(el)) walk(el, top, flat);
     else hasValue = true;
   }
-  return hasValue && !keys.has("value") ? ["value", ...keys] : [...keys];
+  const out: string[] = [];
+  const emit = (node: KeyNode, path: string[]) => {
+    for (const [k, kid] of node.kids) {
+      const p = [...path, k];
+      if (kid.leaf) out.push(p.length === 1 ? k : SEP + p.join(SEP));
+      emit(kid, p);
+    }
+  };
+  emit(top, []);
+  return hasValue && !top.kids.has("value") ? ["value", ...out] : out;
+}
+
+/** Add Row's prefill: every column null, flattened ones nested (a nested path wins over its parent's own column). */
+export function rowTemplate(cols: string[]): string {
+  type T = { [k: string]: T | null };
+  // Null-prototype nodes: keys like "constructor" or "__proto__" from the file are plain keys here.
+  const node = (): T => Object.create(null) as T;
+  const root = node();
+  for (const c of cols) {
+    const p = colPath(c);
+    let o = root;
+    for (const k of p.slice(0, -1)) o = (o[k] ??= node()) as T;
+    const last = p[p.length - 1];
+    if (!Object.hasOwn(o, last)) o[last] = null;
+  }
+  const text = (o: T): string => `{${Object.entries(o).map(([k, v]) => `${JSON.stringify(k)}: ${v === null ? "null" : text(v)}`).join(", ")}}`;
+  return text(root);
 }
 
 /** A cell's type, for colouring; "" when the element has no such key. */
@@ -48,7 +102,12 @@ export function parseFilter(text: string): (cell: unknown) => boolean {
   };
 }
 
-export const cellOf = (el: unknown, col: string): unknown => (isObj(el) ? el[col] : col === "value" ? el : undefined);
+export function cellOf(el: unknown, col: string): unknown {
+  if (!isNested(col)) return isObj(el) ? el[col] : col === "value" ? el : undefined;
+  let v = el;
+  for (const k of colPath(col)) v = isObj(v) && Object.hasOwn(v, k) ? v[k] : undefined;
+  return v;
+}
 
 const isNum = (v: unknown) => typeof v === "number" || isRaw(v);
 

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "preact/hooks";
+import { colLabel } from "../core/table";
 import { ariaSort, clampWidth, debounce, invalidLineError, isSaveKey, nextSort } from "./query";
 import { kind, nodeContext, panelEdit, requestOp, requestTableWindow, reveal, saveEdit, startCellEdit, table, tableCache, tableCol, tableCount, tableFilters, tableSel as sel, tableSort, version, type PanelEdit } from "./state";
 import { useViewport } from "./viewport";
@@ -11,7 +12,7 @@ function FilterInput({ col }: { col: string }) {
   const apply = useMemo(() => debounce((v: string) => { tableFilters.value = { ...tableFilters.peek(), [col]: v }; }, 250), [col]);
   useEffect(() => apply.cancel, [apply]);
   return (
-    <input type="text" class="filter" placeholder="Filter…" aria-label={`Filter ${col}`}
+    <input type="text" class="filter" placeholder="Filter…" aria-label={`Filter ${colLabel(col)}`}
       title="Contains text, or =x, !=x, >n, >=n, <n, <=n"
       onInput={(e) => apply(e.currentTarget.value)} />
   );
@@ -117,11 +118,11 @@ export function Table() {
               const dir = ariaSort(sort, c);
               return (
                 <div key={c} role="columnheader" class="cell th" aria-sort={dir} style={{ width: `${width(c)}px` }}>
-                  <button type="button" class="sort" title={`Sort by ${c}`} onClick={() => { tableSort.value = nextSort(tableSort.peek(), c); }}>
-                    <span class="label">{c}</span>
+                  <button type="button" class="sort" title={`Sort by ${colLabel(c)}`} onClick={() => { tableSort.value = nextSort(tableSort.peek(), c); }}>
+                    <span class="label">{colLabel(c)}</span>
                     {dir !== "none" && <span class={`codicon codicon-arrow-${dir === "ascending" ? "up" : "down"}`} aria-hidden="true" />}
                   </button>
-                  <span class="resize" role="separator" aria-orientation="vertical" aria-label={`Resize ${c}`} tabIndex={0}
+                  <span class="resize" role="separator" aria-orientation="vertical" aria-label={`Resize ${colLabel(c)}`} tabIndex={0}
                     aria-valuenow={width(c)} aria-valuemin={40} aria-valuemax={2000}
                     onPointerDown={resizeStart(c)} onKeyDown={resizeKey(c)} />
                 </div>

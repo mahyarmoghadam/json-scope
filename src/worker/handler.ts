@@ -8,7 +8,10 @@ import { search, updateHits, type HitChange } from "../core/search";
 import { applyOp, opPath, shiftPath, type TreeOp } from "../core/ops";
 import { runJsonPath } from "../core/jsonpath";
 import { toCsv } from "../core/csv";
-import { cellOf, cellText, cellType, columnsOf, isTabular, tableView, viewInsert, viewRemove, viewUpdate } from "../core/table";
+import { cellOf, cellText, cellType, colPath, columnsOf, isTabular, tableView, viewInsert, viewRemove, viewUpdate } from "../core/table";
+
+/** Flattening that gives more columns than this keeps the table unflattened. */
+const MAX_FLAT_COLUMNS = 500;
 import { EDIT_MAX, PANEL_MAX, shownValue } from "../core/value";
 import type { CopyTarget, FromWorker, ToWorker } from "../shared/protocol";
 import type { HitList, Seg, Shown } from "../core/types";
@@ -46,7 +49,11 @@ function jsonc(json: string, e: unknown): unknown {
 export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_000): (m: ToWorker) => void {
   let root: unknown;
   let tree: TreeModel | null = null;
-  let table: { arr: unknown[]; cols: string[]; path: Seg[] } | null = null;
+  let table: { arr: unknown[]; cols: string[]; path: Seg[]; flat: boolean } | null = null;
+  /** Posts the table's columns (`keep`: the same table, its sort, filters and selection stay). */
+  const tableMeta = (keep?: true) => post({
+    t: "tableMeta", path: table!.path, columns: table!.cols, count: table!.arr.length, ...(keep ? { keep } : {}), ...(table!.flat ? { flat: true as const } : {}),
+  });
   let lineKeys = false;
   type Sort = { col: string; dir: 1 | -1 } | null;
   let view: { key: string; idx: number[]; sort: Sort; filters: Record<string, string> } | null = null;
@@ -109,7 +116,9 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
     const own = (o: unknown, k: Seg) => (o !== null && typeof o === "object" && Object.hasOwn(o, k) ? (o as Record<Seg, unknown>)[k] : undefined);
     const v = path.reduce<unknown>(own, root);
     if (col === undefined || (col === "value" && (v === null || typeof v !== "object" || Array.isArray(v)))) return [path, v];
-    return [[...path, col], Array.isArray(v) ? undefined : own(v, col)];
+    // A flattened column: the value at its path inside the row, read as the table reads it.
+    const cp = colPath(col);
+    return [[...path, ...cp], Array.isArray(v) ? undefined : cp.length > 1 ? cellOf(v, col) : own(v, col)];
   }
 
   function newTree(): TreeModel {
@@ -129,16 +138,17 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
   function newColumns(i: number): void {
     const row = table!.arr[i];
     if (row === null || typeof row !== "object" || Array.isArray(row)) return;
-    const add = Object.keys(row).filter((k) => !table!.cols.includes(k));
+    const add = columnsOf([row], table!.flat).filter((k) => !table!.cols.includes(k));
     if (!add.length) return;
     table!.cols = [...table!.cols, ...add];
-    post({ t: "tableMeta", path: table!.path, columns: table!.cols, count: table!.arr.length, keep: true });
+    tableMeta(true);
   }
 
   /** Something inside the table's row at `path` changed: the row is placed again; returns its view position (-1: filtered out). */
   function rowChanged(path: Seg[]): number | undefined {
     const i = path[table!.path.length] as number;
-    if (path.length <= table!.path.length + 2) newColumns(i);
+    // Flattened, a change deeper in the row can add columns too.
+    if (table!.flat || path.length <= table!.path.length + 2) newColumns(i);
     if (!view) return undefined;
     const r = viewUpdate(view.idx, i, table!.arr, table!.cols, view.sort, view.filters);
     view.idx = r.idx;
@@ -201,7 +211,7 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         const p = shiftPath(tp, op);
         if (p && p !== tp && p.some((s, k) => s !== tp[k])) {
           table.path = p;
-          post({ t: "tableMeta", path: p, columns: table.cols, count: table.arr.length, keep: true });
+          tableMeta(true);
         }
       }
     }
@@ -331,8 +341,15 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         for (const s of m.path) v = v !== null && typeof v === "object" ? (v as Record<Seg, unknown>)[s] : undefined;
         view = null;
         if (!Array.isArray(v)) { table = null; post({ t: "tableMeta", path: m.path, columns: [], count: 0 }); break; }
-        table = { arr: v, cols: columnsOf(v), path: m.path };
-        post({ t: "tableMeta", path: m.path, columns: table.cols, count: v.length });
+        let cols = m.flat ? columnsOf(v, true) : columnsOf(v), flat = !!m.flat;
+        // Too wide to read or render: stays unflattened (tableMeta without flat sets the toggle off).
+        if (flat && cols.length > MAX_FLAT_COLUMNS) {
+          post({ t: "warn", message: `Too many nested keys to flatten (${cols.length.toLocaleString("en-US")} columns). The table stays unflattened.` });
+          cols = columnsOf(v);
+          flat = false;
+        }
+        table = { arr: v, cols, path: m.path, flat };
+        tableMeta(m.keep);
         break;
       }
       case "exportCsv": {

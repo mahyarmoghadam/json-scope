@@ -1,6 +1,7 @@
 import { batch, computed, effect, signal, untracked } from "@preact/signals";
 import { jsonError, minifyJson } from "../core/edit";
 import { pathsOf } from "../core/path";
+import { colLabel } from "../core/table";
 import type { Place } from "../core/places";
 import type { ExplainedError, HitList, JsonKind, Row, Seg, Shown, Stats, ValueType } from "../core/types";
 import { shiftPath, type TreeOp } from "../core/ops";
@@ -52,7 +53,7 @@ let hitCursor = -1, hitAt: Seg[] | null = null;
 
 export interface TableRow { cells: string[]; types: (ValueType | "")[]; source: number }
 /** The table on screen: the array's path and its columns. */
-export const table = signal<{ path: Seg[]; columns: string[] } | null>(null);
+export const table = signal<{ path: Seg[]; columns: string[]; flat?: boolean } | null>(null);
 /** Rows after filtering. */
 export const tableCount = signal(0);
 export const tableCache = signal(new Map<number, TableRow>());
@@ -111,7 +112,7 @@ export function startCellEdit(row: number, col: string | null): void {
 
 function onEditValue(path: Seg[], s: Shown | null): void {
   const c = editCell;
-  if (!s) return showNote(c?.col ? `This row has no "${c.col}" to edit` : "Nothing to edit here");
+  if (!s) return showNote(c?.col ? `This row has no "${colLabel(c.col)}" to edit` : "Nothing to edit here");
   const inline = c !== null && c.col !== null && !s.text.includes("\n");
   if (!inline) panelOpen.value = true;
   panelEdit.value = editOf(path, s, inline ? { ...c, col: c.col! } : null);
@@ -151,8 +152,8 @@ let placed: Place | null = null;
 /** The Tree or Table view last shown (under Results). */
 let under: "tree" | "table" = "tree";
 effect(() => { if (view.value !== "results") under = view.value; });
-/** Loads sent to the worker and not answered yet; a reload's table meta is on its way (`keepTable`). */
-let loadsInFlight = 0, keepTable = false;
+/** Loads sent to the worker and not answered yet; the Flatten state a toggle asked for and the worker has not answered. */
+let loadsInFlight = 0, flatAsked: boolean | null = null;
 /** The last query run, to run it again on the new content after a reload. */
 let lastQuery: { mode: QueryMode; q: string } | null = null;
 /** Read by Results: the next results are a re-run of the same query, so keep the selected result. */
@@ -254,17 +255,18 @@ function onWorker(m: FromWorker): void {
       const t = table.peek(), p = placed;
       if (loadsInFlight === 0) placed = null; // a load still in flight carries it too
       if (again) {
-        if (t) { keepTable = true; toWorker({ t: "table", path: t.path }); }
-        else if (p?.view === "table") toWorker({ t: "table", path: p.table ?? [] });
+        // The same table again, as a toggle on its way asked for it (the worker answers in order).
+        if (t) toWorker({ t: "table", path: t.path, keep: true, ...((flatAsked ?? t.flat) ? { flat: true } : {}) });
+        else if (p?.view === "table") toWorker({ t: "table", path: p.table ?? [], ...(p.flat ? { flat: true } : {}) });
         rerunQuery();
       } else if (p) {
-        if (p.view === "table") toWorker({ t: "table", path: p.table ?? [] }); // a remembered Tree wins over defaultView
+        // A remembered Tree wins over defaultView.
+        if (p.view === "table") toWorker({ t: "table", path: p.table ?? [], ...(p.flat ? { flat: true } : {}) });
       } else if (defaultView === "table" || (defaultView === "auto" && m.tabularRoot)) toWorker({ t: "table", path: [] });
       return toHost({ t: "stats", stats: m.stats });
     }
     case "parseError":
       loadsInFlight = Math.max(0, loadsInFlight - 1);
-      keepTable = false;
       batch(() => { stats.value = m.stats; error.value = m.error; });
       return toHost({ t: "stats", stats: m.stats });
     case "rows":
@@ -293,7 +295,7 @@ function onWorker(m: FromWorker): void {
     case "place": {
       // Results is shown over the tree or the table: the one under it is remembered.
       const t = (view.peek() === "results" ? under : view.peek()) === "table" ? table.peek() : null;
-      return toHost({ t: "place", place: { open: m.open, sel: m.sel, view: t ? "table" : "tree", ...(t ? { table: t.path } : {}) } });
+      return toHost({ t: "place", place: { open: m.open, sel: m.sel, view: t ? "table" : "tree", ...(t ? { table: t.path } : {}), ...(t?.flat ? { flat: true } : {}) } });
     }
     case "copyText": return toHost({ t: "copy", text: m.text });
     case "openText": return toHost(m);
@@ -315,19 +317,27 @@ function onWorker(m: FromWorker): void {
       if (m.req === queryReq) batch(() => { hits.value = null; queryError.value = m.message; searching.value = false; });
       return;
     case "tableMeta": {
-      const kept = keepTable;
-      keepTable = false;
+      flatAsked = null;
       if (!m.columns.length) {
         showNote("Not a list of objects");
         // The worker replaced (or dropped) its table, so ours is stale. View first: Table reads table.value!.
         return batch(() => { view.value = "tree"; table.value = null; });
       }
-      if (kept || m.keep) {
-        // A reload: same table with its sort, filters and selection; only the columns and rows are read again.
-        return batch(() => { table.value = { path: m.path, columns: m.columns }; tableCount.value = m.count; tableCache.value = new Map(); });
+      const flat = m.flat ? { flat: true } : {};
+      if (m.keep) {
+        // A reload or the Flatten toggle: same table with its selection, and the sort and filters whose columns are
+        // still there (no input shows a filter on a column that is gone); the columns and rows are read again.
+        const has = new Set(m.columns), sort = tableSort.peek(), filters = tableFilters.peek();
+        return batch(() => {
+          table.value = { path: m.path, columns: m.columns, ...flat };
+          tableCount.value = m.count;
+          tableCache.value = new Map();
+          if (sort && !has.has(sort.col)) tableSort.value = null;
+          if (Object.keys(filters).some((c) => !has.has(c))) tableFilters.value = Object.fromEntries(Object.entries(filters).filter(([c]) => has.has(c)));
+        });
       }
       return batch(() => {
-        table.value = { path: m.path, columns: m.columns };
+        table.value = { path: m.path, columns: m.columns, ...flat };
         tableCount.value = m.count;
         tableCache.value = new Map();
         tableSort.value = null;
@@ -659,4 +669,13 @@ export function exportCsv(): void {
   clearTimeout(noteTimer);
   note.value = "Preparing CSV…";
   toWorker({ t: "exportCsv", sort: tableSort.peek(), filters: tableFilters.peek() });
+}
+
+/** The Flatten toggle: the same table with nested objects as columns, or not (its selection and what still fits stay). */
+export function toggleFlat(): void {
+  const t = table.peek();
+  // One at a time: a second click before the answer would read the old state.
+  if (!t || flatAsked !== null) return;
+  flatAsked = !t.flat;
+  toWorker({ t: "table", path: t.path, flat: flatAsked, keep: true });
 }

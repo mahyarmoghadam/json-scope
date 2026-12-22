@@ -9,7 +9,7 @@ import { isSaveKey, isUndoRedoKey } from "../../src/webview/query";
 import {
   attachWorker, clearQuery, savePlaces, hitPaths, nextHit, queryMode, requestOp, rerun, revealHit, version,
   tableCache, error, hits, note, onHost, onWorkerMessage, panelEdit, resultSel, runQuery, saveEdit, searching, selected, setHost, stats, table, tableCol,
-  tableFilters, tableSel, tableSort, tooLarge, view, goToTyped, helpOpen, exportCsv, type PanelEdit,
+  tableFilters, tableSel, tableSort, tooLarge, view, goToTyped, helpOpen, exportCsv, toggleFlat, type PanelEdit,
 } from "../../src/webview/state";
 
 const sent: FromWebview[] = [];
@@ -113,7 +113,7 @@ describe("a reload keeps the place", () => {
     expect(selected.value).toBe(4);
     expect(view.value).toBe("table"); // defaultView is not applied again
     expect(searching.value).toBe(true); // the query re-runs
-    onWorkerMessage({ t: "tableMeta", path: ["users"], columns: ["a", "b", "c"], count: 12 });
+    onWorkerMessage({ t: "tableMeta", path: ["users"], columns: ["a", "b", "c"], count: 12, keep: true }); // the worker echoes the request's keep
     expect(table.value).toEqual({ path: ["users"], columns: ["a", "b", "c"] });
     expect({ ...kept(), table: before.table }).toEqual(before);
   });
@@ -604,5 +604,70 @@ describe("export CSV", () => {
     exportCsv();
     expect(toW).toEqual([]);
     expect(note.value).toBe("Show a table to export it as CSV.");
+  });
+});
+
+describe("flatten toggle", () => {
+  const toW: ToWorker[] = [];
+  const N = "\u0000";
+  beforeEach(() => {
+    attachWorker({ postMessage: (m: ToWorker) => toW.push(m) } as unknown as Worker);
+    toW.length = 0;
+    sent.length = 0;
+  });
+
+  test("flips the table's flat; keeps the selection and the sort and filters whose columns are still there", () => {
+    onWorkerMessage({ t: "tableMeta", path: ["p"], columns: ["id", "c", "x"], count: 3 });
+    batch(() => { tableSort.value = { col: "id", dir: -1 }; tableFilters.value = { id: ">1", c: "Ann", x: "1" }; tableSel.value = 2; });
+    toggleFlat();
+    expect(toW).toEqual([{ t: "table", path: ["p"], flat: true, keep: true }]);
+    onWorkerMessage({ t: "tableMeta", path: ["p"], columns: ["id", `${N}c${N}name`, "x"], count: 3, keep: true, flat: true });
+    expect(table.value).toEqual({ path: ["p"], columns: ["id", `${N}c${N}name`, "x"], flat: true });
+    expect(tableSort.value).toEqual({ col: "id", dir: -1 });
+    expect(tableFilters.value).toEqual({ id: ">1", x: "1" }); // "c" is gone: no input shows its filter any more
+    expect(tableSel.value).toBe(2);
+    toW.length = 0;
+    toggleFlat();
+    expect(toW).toEqual([{ t: "table", path: ["p"], flat: false, keep: true }]);
+  });
+
+  test("a sort on a column that is gone is dropped", () => {
+    onWorkerMessage({ t: "tableMeta", path: ["p"], columns: ["id", `${N}c${N}name`], count: 1, flat: true });
+    tableSort.value = { col: `${N}c${N}name`, dir: 1 };
+    toggleFlat();
+    onWorkerMessage({ t: "tableMeta", path: ["p"], columns: ["id", "c"], count: 1, keep: true });
+    expect(tableSort.value).toBeNull();
+    expect(table.value?.flat).toBeUndefined();
+  });
+
+  test("a second click while the first is on its way does nothing; the answer keeps the sort", () => {
+    onWorkerMessage({ t: "tableMeta", path: ["p"], columns: ["id"], count: 3 });
+    tableSort.value = { col: "id", dir: 1 };
+    toggleFlat();
+    toggleFlat();
+    expect(toW.filter((m) => m.t === "table")).toEqual([{ t: "table", path: ["p"], flat: true, keep: true }]);
+    onWorkerMessage({ t: "tableMeta", path: ["p"], columns: ["id"], count: 3, keep: true, flat: true });
+    expect(tableSort.value).toEqual({ col: "id", dir: 1 });
+    toggleFlat();
+    expect(toW.filter((m) => m.t === "table")).toHaveLength(2); // answered: the button works again
+  });
+
+  test("a disk reload while the toggle is on its way asks for the table as toggled", () => {
+    onWorkerMessage({ t: "tableMeta", path: ["p"], columns: ["id"], count: 3 });
+    toggleFlat();
+    onHost({ t: "file", bytes: new Uint8Array(), kind: "json", defaultView: "auto", keep: true });
+    onWorkerMessage({ t: "loaded", keep: true, stats: { bytes: 1, nodes: 1, parseMs: 1 }, total: 3, tabularRoot: true });
+    expect(toW.filter((m) => m.t === "table").at(-1)).toEqual({ t: "table", path: ["p"], flat: true, keep: true });
+  });
+
+  test("remembered with the place, and restored with it", () => {
+    batch(() => { view.value = "table"; });
+    onWorkerMessage({ t: "tableMeta", path: ["p"], columns: ["id"], count: 1, flat: true });
+    onWorkerMessage({ t: "place", open: [], sel: null });
+    expect(sent).toContainEqual({ t: "place", place: { open: [], sel: null, view: "table", table: ["p"], flat: true } });
+    batch(() => { stats.value = null; table.value = null; view.value = "tree"; });
+    onHost({ t: "file", bytes: new Uint8Array(), kind: "json", defaultView: "auto", place: { open: [], sel: null, view: "table", table: ["p"], flat: true } });
+    onWorkerMessage({ t: "loaded", stats: { bytes: 1, nodes: 1, parseMs: 1 }, total: 1, tabularRoot: false });
+    expect(toW).toContainEqual({ t: "table", path: ["p"], flat: true });
   });
 });

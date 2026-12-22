@@ -327,3 +327,57 @@ describe("export CSV", () => {
     expect(csvRows[0]).toBe("D,0,");
   });
 });
+
+describe("flattened table", () => {
+  const N = "\u0000";
+  const people = [{ id: 1, c: { name: "Ann", a: { city: "Rome" } } }, { id: 2, c: { name: "Bo", a: { city: "Oslo" } } }];
+
+  test("the table flattened: columns, rows, sort and filters on a nested column", () => {
+    const { send } = setup(JSON.stringify({ people }));
+    expect(send({ t: "table", path: ["people"], flat: true })[0])
+      .toEqual({ t: "tableMeta", path: ["people"], columns: ["id", `${N}c${N}name`, `${N}c${N}a${N}city`], count: 2, flat: true });
+    const city = `${N}c${N}a${N}city`;
+    expect(send({ t: "tableRows", req: 1, start: 0, end: 9, sort: { col: city, dir: 1 }, filters: {} })[0])
+      .toMatchObject({ cells: [["2", "Bo", "Oslo"], ["1", "Ann", "Rome"]], sourceIndex: [1, 0] });
+    expect(send({ t: "tableRows", req: 2, start: 0, end: 9, sort: null, filters: { [city]: "=Rome" } })[0]).toMatchObject({ count: 1 });
+    expect(send({ t: "table", path: ["people"] })[0]).toEqual({ t: "tableMeta", path: ["people"], columns: ["id", "c"], count: 2 });
+  });
+
+  test("a flattened cell: its value, its path, an edit of it, Copy Path", () => {
+    const { send } = setup(JSON.stringify({ people }));
+    send({ t: "table", path: ["people"], flat: true });
+    const name = `${N}c${N}name`;
+    expect(send({ t: "value", req: 1, path: ["people", 1], col: name })[0]).toMatchObject({ path: ["people", 1, "c", "name"], shown: { text: "Bo" } });
+    expect(send({ t: "copy", path: ["people", 1], col: name, what: "path" })[0]).toEqual({ t: "copyText", text: "$.people[1].c.name" });
+    send({ t: "edit", path: ["people", 1, "c", "name"], json: '"Cy"' });
+    expect(send({ t: "tableRows", req: 3, start: 0, end: 9, sort: null, filters: {} })[0]).toMatchObject({ cells: [["1", "Ann", "Rome"], ["2", "Cy", "Oslo"]] });
+    expect(send({ t: "value", req: 2, path: ["people", 0], col: `${N}c${N}zip` })[0]).toMatchObject({ shown: null });
+  });
+
+  test("an edit that adds a nested key adds its column", () => {
+    const { send } = setup(JSON.stringify({ people }));
+    send({ t: "table", path: ["people"], flat: true });
+    const out = send({ t: "edit", path: ["people", 0, "c", "a"], json: '{"city":"Rome","zip":"00100"}' });
+    expect(out.find((m) => m.t === "tableMeta")).toEqual({
+      t: "tableMeta", path: ["people"], columns: ["id", `${N}c${N}name`, `${N}c${N}a${N}city`, `${N}c${N}a${N}zip`], count: 2, keep: true, flat: true,
+    });
+  });
+
+  test("more than 500 columns: a warning, and the table stays unflattened", () => {
+    const wide = [{ id: 1, o: Object.fromEntries(Array.from({ length: 600 }, (_, i) => [`k${i}`, i])) }];
+    const out = setup(JSON.stringify(wide)).send({ t: "table", path: [], flat: true });
+    expect(out).toEqual([
+      { t: "warn", message: "Too many nested keys to flatten (601 columns). The table stays unflattened." },
+      { t: "tableMeta", path: [], columns: ["id", "o"], count: 1 },
+    ]);
+  });
+});
+
+test("a table request with keep is answered with keep (the same table: its sort and filters stay)", () => {
+  const { send } = setup(JSON.stringify([{ a: { b: 1 } }]));
+  expect(send({ t: "table", path: [], flat: true, keep: true })[0]).toEqual({ t: "tableMeta", path: [], columns: ["\u0000a\u0000b"], count: 1, keep: true, flat: true });
+  const k = "\u0000a";
+  const h = setup(JSON.stringify([{ [k]: "secret", a: "other" }]));
+  h.send({ t: "table", path: [] });
+  expect(h.send({ t: "value", req: 1, path: [0], col: k })[0]).toMatchObject({ path: [0, k], shown: { text: "secret" } });
+});
