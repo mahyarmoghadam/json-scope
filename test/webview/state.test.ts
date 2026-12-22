@@ -9,7 +9,7 @@ import { isSaveKey, isUndoRedoKey } from "../../src/webview/query";
 import {
   attachWorker, clearQuery, savePlaces, hitPaths, nextHit, queryMode, requestOp, rerun, revealHit, version,
   tableCache, error, hits, note, onHost, onWorkerMessage, panelEdit, resultSel, runQuery, saveEdit, searching, selected, setHost, stats, table, tableCol,
-  tableFilters, tableSel, tableSort, tooLarge, view, goToTyped, helpOpen, type PanelEdit,
+  tableFilters, tableSel, tableSort, tooLarge, view, goToTyped, helpOpen, exportCsv, type PanelEdit,
 } from "../../src/webview/state";
 
 const sent: FromWebview[] = [];
@@ -555,5 +555,54 @@ describe("path bar and shortcut help", () => {
   test("the Keyboard Shortcuts command opens the help", () => {
     onHost({ t: "command", name: "shortcuts" });
     expect(helpOpen.value).toBe(true);
+  });
+});
+
+describe("export CSV", () => {
+  const toW: ToWorker[] = [];
+  beforeEach(() => {
+    attachWorker({ postMessage: (m: ToWorker) => toW.push(m) } as unknown as Worker);
+    toW.length = 0;
+    sent.length = 0;
+    note.value = null;
+  });
+
+  test("from the table: the worker gets the sort and filters the table shows; its CSV goes to the host", () => {
+    batch(() => {
+      view.value = "table";
+      table.value = { path: ["list"], columns: ["n", "v"] };
+      tableSort.value = { col: "v", dir: -1 };
+      tableFilters.value = { v: "<5" };
+    });
+    onHost({ t: "command", name: "exportCsv" });
+    expect(toW).toEqual([{ t: "exportCsv", sort: { col: "v", dir: -1 }, filters: { v: "<5" } }]);
+    expect(note.value).toBe("Preparing CSV…");
+    const bytes = new Uint8Array([1, 2]);
+    onWorkerMessage({ t: "csv", bytes, rows: 3 });
+    expect(sent).toEqual([{ t: "exportCsv", bytes, rows: 3, path: ["list"] }]);
+    expect(note.value).toBeNull();
+  });
+
+  test("one export at a time; the reply goes to the table it was asked for; an error ends it too", () => {
+    batch(() => { view.value = "table"; table.value = { path: ["a"], columns: ["n"] }; tableSort.value = null; tableFilters.value = {}; });
+    exportCsv();
+    exportCsv(); // a double click
+    expect(toW.filter((m) => m.t === "exportCsv")).toHaveLength(1);
+    table.value = { path: ["b"], columns: ["n"] }; // switched tables meanwhile
+    const bytes = new Uint8Array([1]);
+    onWorkerMessage({ t: "csv", bytes, rows: 1 });
+    expect(sent).toEqual([{ t: "exportCsv", bytes, rows: 1, path: ["a"] }]);
+    exportCsv();
+    onWorkerMessage({ t: "csvError", message: "The table is not ready yet. Try again." });
+    expect(note.value).toBe("The table is not ready yet. Try again.");
+    exportCsv(); // free again
+    expect(toW.filter((m) => m.t === "exportCsv")).toHaveLength(3);
+  });
+
+  test("not in the table: a note, nothing exported", () => {
+    batch(() => { view.value = "tree"; table.value = { path: [], columns: ["a"] }; });
+    exportCsv();
+    expect(toW).toEqual([]);
+    expect(note.value).toBe("Show a table to export it as CSV.");
   });
 });

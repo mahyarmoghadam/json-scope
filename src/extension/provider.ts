@@ -51,6 +51,13 @@ export const reformatPrompt = {
   }),
 };
 
+/** Where Export CSV writes; undefined: cancelled (replaceable in tests). */
+export const csvPrompt = {
+  saveAs: (suggested: vscode.Uri): Thenable<vscode.Uri | undefined> => vscode.window.showSaveDialog({
+    defaultUri: suggested, filters: { CSV: ["csv"] }, title: "JSON Scope: Export Table as CSV",
+  }),
+};
+
 const OPS: readonly OpName[] = ["delete", "renameKey", "addProperty", "addItem", "addTop", "deleteRow", "addRow"];
 
 /** How long after the last change event the file is checked: a file written in several bursts reloads once. */
@@ -99,6 +106,7 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
   readonly changedPrompt = changedPrompt;
   readonly opPrompt = opPrompt;
   readonly reformatPrompt = reformatPrompt;
+  readonly csvPrompt = csvPrompt;
   /** VS Code refuses to open an untitled tab over 50 MB to extensions: larger results are saved to a file instead. */
   newTabMax = 50 * MB;
   /** Undo record ids: the worker keeps a removed value under its record's id, so undo puts back the same value. */
@@ -481,6 +489,24 @@ export class JsonScopeEditorProvider implements vscode.CustomEditorProvider<Json
       case "place":
         if (!isPlace(m.place)) return;
         return this.memento.update(PLACES, remember(this.places(), uri.toString(), m.place));
+      case "exportCsv": {
+        if (!(m.bytes instanceof Uint8Array) || !Number.isInteger(m.rows) || m.rows < 0 || !isPath(m.path)) return;
+        const last = m.path[m.path.length - 1], base = uri.path.split("/").pop()!.replace(/\.[^.]*$/, "");
+        // A file name from a key: characters Windows refuses become _.
+        const name = `${base}-${last ?? "table"}`.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_") + ".csv";
+        const target = await csvPrompt.saveAs(vscode.Uri.joinPath(uri, "..", name));
+        if (!target) return;
+        try {
+          await vscode.workspace.fs.writeFile(target, m.bytes);
+        } catch (err) {
+          void vscode.window.showErrorMessage(`JSON Scope: Could not export the CSV: ${err instanceof Error ? err.message : String(err)}`);
+          return;
+        }
+        const rows = `${m.rows.toLocaleString("en-US")} ${m.rows === 1 ? "row" : "rows"}`;
+        void vscode.window.showInformationMessage(`JSON Scope: Exported ${rows} to ${target.path.split("/").pop()}.`, "Open")
+          .then((a) => a && vscode.commands.executeCommand("vscode.open", target));
+        return;
+      }
       case "copy":
         if (typeof m.text !== "string") return;
         await vscode.env.clipboard.writeText(m.text);

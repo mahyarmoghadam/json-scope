@@ -230,6 +230,7 @@ export function onHost(m: ToWebview): void {
     else if (m.name === "table") showTable();
     else if (m.name === "nextMatch" || m.name === "previousMatch") nextHit(m.name === "nextMatch" ? 1 : -1);
     else if (m.name === "shortcuts") helpOpen.value = true;
+    else if (m.name === "exportCsv") exportCsv();
     else focusQuery(m.name);
   }
 }
@@ -336,6 +337,15 @@ function onWorker(m: FromWorker): void {
         view.value = "table";
       });
     }
+    case "csv": {
+      const path = exporting;
+      exporting = null;
+      note.value = null;
+      return path ? toHost({ t: "exportCsv", bytes: m.bytes, rows: m.rows, path }) : undefined;
+    }
+    case "csvError":
+      exporting = null;
+      return showNote(m.message);
     case "tableRows":
       if (m.req === tableReq) batch(() => {
         tableCount.value = m.count;
@@ -634,4 +644,19 @@ export function goToTyped(text: string): string | null {
   if (!Array.isArray(paths)) return paths.error;
   goToPaths(paths);
   return null;
+}
+
+/** Export CSV: the table's rows as it shows them (its sort and filters), written by the worker. */
+/** The path of the table being exported (its file name comes from it), while the worker writes the CSV. */
+let exporting: Seg[] | null = null;
+
+export function exportCsv(): void {
+  const t = table.peek();
+  if (view.peek() !== "table" || !t) return showNote("Show a table to export it as CSV.");
+  if (exporting) return; // one at a time: a double click must not build it twice or ask twice where to save
+  exporting = t.path;
+  // Shown until the CSV arrives (cleared then), not on the usual timer: a large table takes a moment.
+  clearTimeout(noteTimer);
+  note.value = "Preparing CSV…";
+  toWorker({ t: "exportCsv", sort: tableSort.peek(), filters: tableFilters.peek() });
 }

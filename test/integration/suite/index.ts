@@ -826,6 +826,26 @@ const tests: [string, () => Promise<void>][] = [
       assert.deepStrictEqual(posted, [{ t: "command", name: "shortcuts" }]);
     } finally { p.post = post; }
   }],
+  ["export CSV: the command in a table writes the shown rows to the file picked, with a BOM", async () => {
+    const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;
+    const cmd = (pkg.contributes.commands as { command: string; title: string }[]).find((c) => c.command === "jsonScope.exportCsv");
+    assert.strictEqual(cmd?.title, "Export Table as CSV");
+    const uri = tempFile("people.json", '[{"name": "Zoë", "note": "a \\"quoted\\", text"}, {"name": "Bo", "n": 12345678901234567890}]'); // n: past float precision
+    const target = vscode.Uri.file(path.join(path.dirname(uri.fsPath), "out.csv"));
+    const { p } = await openDoc(uri); // an array of objects opens as a table
+    const keep = p.csvPrompt.saveAs;
+    let suggested: vscode.Uri | undefined;
+    p.csvPrompt.saveAs = async (s: vscode.Uri) => { suggested = s; return target; };
+    try {
+      await waitFor(async () => {
+        await vscode.commands.executeCommand("jsonScope.exportCsv");
+        await new Promise((r) => setTimeout(r, 300));
+        return fs.existsSync(target.fsPath);
+      }, "the CSV to be written");
+      assert.strictEqual(path.basename(suggested!.fsPath), "people-table.csv");
+      assert.strictEqual(fs.readFileSync(target.fsPath, "utf8"), '﻿name,note,n\r\nZoë,"a ""quoted"", text",\r\nBo,,12345678901234567890\r\n');
+    } finally { p.csvPrompt.saveAs = keep; }
+  }],
   ["jsonc: .jsonc and .json5 have the open entries", async () => {
     const pkg = vscode.extensions.all.find((e) => e.packageJSON.name === "json-scope")!.packageJSON;
     const viewer = (pkg.contributes.customEditors as { viewType: string; selector: { filenamePattern: string }[] }[]).find((e) => e.viewType === "jsonScope.viewer")!;

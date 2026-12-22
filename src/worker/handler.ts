@@ -7,6 +7,7 @@ import { MAX_OPEN } from "../core/places";
 import { search, updateHits, type HitChange } from "../core/search";
 import { applyOp, opPath, shiftPath, type TreeOp } from "../core/ops";
 import { runJsonPath } from "../core/jsonpath";
+import { toCsv } from "../core/csv";
 import { cellOf, cellText, cellType, columnsOf, isTabular, tableView, viewInsert, viewRemove, viewUpdate } from "../core/table";
 import { EDIT_MAX, PANEL_MAX, shownValue } from "../core/value";
 import type { CopyTarget, FromWorker, ToWorker } from "../shared/protocol";
@@ -49,6 +50,11 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
   let lineKeys = false;
   type Sort = { col: string; dir: 1 | -1 } | null;
   let view: { key: string; idx: number[]; sort: Sort; filters: Record<string, string> } | null = null;
+  /** The table's rows in this sort and with these filters: the cached view when it is the same one. */
+  const viewOf = (t: NonNullable<typeof table>, sort: Sort, filters: Record<string, string>) => {
+    const key = JSON.stringify([sort, filters]);
+    return view?.key === key ? view : { key, idx: tableView(t.arr, t.cols, sort, filters), sort, filters };
+  };
   /** The last text search (plain or regex), kept up to date in place after each change. */
   let query: { req: number; q: string; opts: { regex?: boolean }; hits: HitList } | null = null;
   /** Values removed by an operation, by its undo record id: an undo puts the same value back, without parsing. */
@@ -329,10 +335,23 @@ export function createHandler(post: (m: FromWorker) => void, copyMax = 50_000_00
         post({ t: "tableMeta", path: m.path, columns: table.cols, count: v.length });
         break;
       }
+      case "exportCsv": {
+        // Always an answer: the view waits for one ("Preparing CSV…").
+        if (!table) { post({ t: "csvError", message: "The table is not ready yet. Try again." }); break; }
+        view = viewOf(table, m.sort, m.filters);
+        let bytes: Uint8Array;
+        try {
+          bytes = toCsv(table.arr, table.cols, view.idx);
+        } catch (e) {
+          post({ t: "csvError", message: `Could not build the CSV: ${e instanceof Error ? e.message : String(e)}` });
+          break;
+        }
+        post({ t: "csv", bytes, rows: view.idx.length });
+        break;
+      }
       case "tableRows": {
         if (!table) break;
-        const key = JSON.stringify([m.sort, m.filters]);
-        if (view?.key !== key) view = { key, idx: tableView(table.arr, table.cols, m.sort, m.filters), sort: m.sort, filters: m.filters };
+        view = viewOf(table, m.sort, m.filters);
         const { arr, cols } = table;
         const sourceIndex = view.idx.slice(Math.max(0, m.start), Math.max(0, m.end));
         post({

@@ -126,6 +126,11 @@
         "category": "JSON Scope"
       },
       {
+        "command": "jsonScope.exportCsv",
+        "title": "Export Table as CSV",
+        "category": "JSON Scope"
+      },
+      {
         "command": "jsonScope.showShortcuts",
         "title": "Keyboard Shortcuts",
         "category": "JSON Scope"

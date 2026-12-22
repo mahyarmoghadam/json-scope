@@ -24,7 +24,9 @@ export type ToWorker =
   // The file had a structural change (delete, rename, add, or its undo): update the data, tree, table and search hits.
   | { t: "apply"; op: TreeOp }
   | { t: "table"; path: Seg[] } // [] = root
-  | { t: "tableRows"; req: number; start: number; end: number; sort: { col: string; dir: 1 | -1 } | null; filters: Record<string, string> };
+  | { t: "tableRows"; req: number; start: number; end: number; sort: { col: string; dir: 1 | -1 } | null; filters: Record<string, string> }
+  // Export CSV: the open table's rows in this sort and with these filters (the ones it shows).
+  | { t: "exportCsv"; sort: { col: string; dir: 1 | -1 } | null; filters: Record<string, string> };
 export type FromWorker =
   | { t: "loaded"; stats: Stats; total: number; tabularRoot: boolean; keep?: true; focus?: number } // `keep`: a keep-load; `focus`: the kept or placed selection
   | { t: "parseError"; error: ExplainedError; stats: Stats }
@@ -42,11 +44,13 @@ export type FromWorker =
   | { t: "openText"; text: string; json: boolean }
   // `keep`: the same table after a change (new path or columns): keep its sort, filters and selection.
   | { t: "tableMeta"; path: Seg[]; columns: string[]; count: number; keep?: true }
-  | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; types: (ValueType | "")[][]; sourceIndex: number[] };
+  | { t: "tableRows"; req: number; start: number; count: number; cells: string[][]; types: (ValueType | "")[][]; sourceIndex: number[] }
+  | { t: "csv"; bytes: Uint8Array; rows: number }
+  | { t: "csvError"; message: string };
 // host <-> webview
 // `keep`: the file changed on disk; reload it keeping the view, selection, table state and search.
 // `place`: the first load of a file opened before: where the user was then.
-export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table"; keep?: true; place?: Place } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" | "nextMatch" | "previousMatch" | "shortcuts" } | { t: "goTo"; paths: Seg[][] } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
+export type ToWebview = { t: "file"; bytes: Uint8Array; kind: JsonKind; defaultView: "auto" | "tree" | "table"; keep?: true; place?: Place } | { t: "tooLarge"; bytes: number } | { t: "error"; message: string } | { t: "command"; name: "search" | "jsonpath" | "tree" | "table" | "nextMatch" | "previousMatch" | "shortcuts" | "exportCsv" } | { t: "goTo"; paths: Seg[][] } | ({ t: "copyRow"; what: CopyWhat } & CopyTarget)
   // `undo`: from undo/redo, so an editor open in the webview stays open. `line`: a whole JSONL line (see ToWorker edit).
   // `op`: a structural change (delete, rename, add, or its undo/redo) for the worker to apply; `path`, `json` then unused.
   | { t: "edited"; path: Seg[]; json: string; undo?: true; line?: number; op?: TreeOp } | { t: "editError"; message: string }
@@ -66,5 +70,5 @@ export type OpContext = {
 export type CopyWhat = "path" | "jspath" | "value" | "key";
 /** A tree row by index; or a value by path (search result), optionally a table cell's column of the element there. */
 export type CopyTarget = { index: number } | { path: Seg[]; col?: string };
-export type FromWebview = { t: "ready" } | { t: "place"; place: Place } | { t: "op"; op: OpName; target: OpTarget } | { t: "copy"; text: string } | { t: "openText"; text: string; json: boolean } | { t: "edit"; path: Seg[]; json: string } | { t: "openAsText"; line?: number; column?: number } | { t: "stats"; stats: Stats } | { t: "warn"; message: string }
+export type FromWebview = { t: "ready" } | { t: "place"; place: Place } | { t: "op"; op: OpName; target: OpTarget } | { t: "copy"; text: string } | { t: "exportCsv"; bytes: Uint8Array; rows: number; path: Seg[] } | { t: "openText"; text: string; json: boolean } | { t: "edit"; path: Seg[]; json: string } | { t: "openAsText"; line?: number; column?: number } | { t: "stats"; stats: Stats } | { t: "warn"; message: string }
   | { t: "save" }; // Ctrl+S in an open editor, after its edit was applied

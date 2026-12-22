@@ -285,3 +285,45 @@ describe("remember the place", () => {
     expect(send({ t: "place", selected: 0 })).toEqual([]);
   });
 });
+
+describe("export CSV", () => {
+  const rows = [{ n: "A", v: 3, o: { deep: "x,y" } }, { n: "B", v: 1 }, { n: "C", v: 2, o: null }, { n: "D", v: 10 }];
+  const csvText = (m: FromWorker) => new TextDecoder("utf-8", { ignoreBOM: true }).decode((m as { bytes: Uint8Array }).bytes);
+
+  test("the rows the table shows, in its order, with full values", () => {
+    const { send } = setup(JSON.stringify({ list: rows }));
+    send({ t: "table", path: ["list"] });
+    const sort = { col: "v", dir: -1 as const }, filters = { v: "<5" };
+    const shown = send({ t: "tableRows", req: 1, start: 0, end: 50, sort, filters })[0] as { sourceIndex: number[] };
+    expect(shown.sourceIndex).toEqual([0, 2, 1]);
+    const out = send({ t: "exportCsv", sort, filters });
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ t: "csv", rows: 3 });
+    expect(csvText(out[0])).toBe('\uFEFFn,v,o\r\nA,3,"{""deep"":""x,y""}"\r\nC,2,null\r\nB,1,\r\n');
+  });
+
+  test("other sort and filters than the cached view; no table: nothing", () => {
+    const { send } = setup(JSON.stringify(rows));
+    send({ t: "table", path: [] });
+    send({ t: "tableRows", req: 1, start: 0, end: 50, sort: null, filters: {} });
+    expect(csvText(send({ t: "exportCsv", sort: { col: "n", dir: -1 }, filters: { n: "!=B" } })[0]))
+      .toBe("\uFEFFn,v,o\r\nD,10,\r\nC,2,null\r\nA,3,\"{\"\"deep\"\":\"\"x,y\"\"}\"\r\n");
+  });
+
+  test("no table (e.g. between a disk reload and the table coming back): an answer, not silence", () => {
+    const { send } = setup(JSON.stringify({ a: 1 }));
+    expect(send({ t: "exportCsv", sort: null, filters: {} })).toEqual([{ t: "csvError", message: "The table is not ready yet. Try again." }]);
+  });
+
+  test("after an edit under a sort: the rows in the order the table now shows", () => {
+    const { send } = setup(JSON.stringify(rows));
+    send({ t: "table", path: [] });
+    const sort = { col: "v", dir: 1 as const };
+    send({ t: "tableRows", req: 1, start: 0, end: 50, sort, filters: {} });
+    send({ t: "edit", path: [3, "v"], json: "0" }); // D moves to the top
+    const shown = send({ t: "tableRows", req: 2, start: 0, end: 50, sort, filters: {} })[0] as { cells: string[][] };
+    const csvRows = csvText(send({ t: "exportCsv", sort, filters: {} })[0]).split("\r\n").slice(1, -1);
+    expect(csvRows.map((l) => l.split(",")[0])).toEqual(shown.cells.map((c) => c[0]));
+    expect(csvRows[0]).toBe("D,0,");
+  });
+});

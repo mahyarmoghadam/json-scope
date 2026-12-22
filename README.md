@@ -14,6 +14,7 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 
 - **Tree view.** Virtualized, so only visible rows are drawn. Indent guides for each level, child counts (`{14}`, `[128]`), type-coloured values and a one-line preview of collapsed objects.
 - **Table view.** The default for JSONL, and available for any array of objects. Columns are the union of all keys. Click a header to sort, drag its edge to resize, and filter per column (`text`, `=x`, `!=x`, `>n`, `>=n`, `<n`, `<=n`). Invalid JSONL lines are flagged, never dropped.
+- **Export CSV.** **Export CSV…** in the toolbar (or **Export Table as CSV** in the Command Palette) saves the rows the table shows, in its sort and with its filters, as a CSV file that opens in Excel: UTF-8, full values, nested objects and arrays as JSON text, missing keys empty. A text value that starts like a spreadsheet formula (`=`, `+`, `-`, `@`) gets a leading `'`, so Excel shows it instead of running it.
 - **Value panel.** Shows the full value of the selected row, cell or result below the view: arrays as a table (or JSON), objects as coloured JSON, text wrapped with real line breaks. JSON stored inside a string is shown formatted. **Open** puts the whole value in an editor tab.
 - **Editing.** Change a value from the value panel (**Edit**), or double-click a table cell (or press `F2`). Applying an edit marks the tab as unsaved (●), like any editor; `Ctrl+S` saves. Saving writes only the changed values; the rest of the file keeps its formatting, line endings and BOM. `Ctrl+Z` / `Ctrl+Y` undo and redo edits, also past a save. **Revert File** drops unsaved edits, and unsaved edits survive a restart of VS Code. Invalid JSON is refused, and an invalid JSONL line can be fixed in place. **Open as Text** asks to save unsaved edits first, and saving asks before overwriting a file that changed on disk.
 - **Delete, rename and add.** Right-click a row (tree or search results) for **Delete**, **Rename Key…**, **Add Property…** and **Add Item…**, or a table row for **Delete Row** and **Add Row…**; top-level rows also have **Add at Top Level…** (**Add Line…** in JSONL). Keys: `Delete`, `F2` (rename, in the tree) and `Insert` (on a value, adds to its parent). Rename and Add ask in VS Code's input box; the value must be valid JSON. New members go at the end of their object or array. Only that spot of the file changes, even in very large files, with no re-parse: the tree, the table (its sort and filters too), search results and the selection follow at once. Each one is a single undo step.
@@ -47,6 +48,7 @@ At around 20 MB, VS Code's text editor turns off highlighting and folding. JSON 
 | JSON Scope: Search | Focuses the query bar in search mode |
 | JSON Scope: JSONPath Query | Focuses the query bar in JSONPath mode |
 | JSON Scope: Show Tree / Show Table | Switches the view |
+| JSON Scope: Export Table as CSV | Saves the rows the table shows as a CSV file |
 | JSON Scope: Keyboard Shortcuts | Shows every keyboard shortcut (also `?` in the view) |
 
 ## Keyboard
@@ -113,13 +115,12 @@ No network requests. No telemetry. Your files never leave your machine.
 
 In the order planned, one release each:
 
-1. Export a table as CSV.
-2. Flatten nested objects into table columns.
-3. Hide, reorder and pin table columns.
-4. Column statistics: counts, distinct values, min and max.
-5. Decode values on hover: timestamps, Base64 and more.
-6. Generate types (TypeScript and others) from JSON.
-7. Compare two JSON files.
+1. Flatten nested objects into table columns.
+2. Hide, reorder and pin table columns.
+3. Column statistics: counts, distinct values, min and max.
+4. Decode values on hover: timestamps, Base64 and more.
+5. Generate types (TypeScript and others) from JSON.
+6. Compare two JSON files.
 
 ## License
 
