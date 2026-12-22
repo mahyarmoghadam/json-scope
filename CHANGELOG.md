@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0 — 2026-12-22
+
+- **Flatten nested objects into table columns.** **Flatten** in the table's toolbar shows each nested object as columns of its keys, at every depth: `customer.name`, `customer.address.city`. Arrays and empty objects stay one column. Off by default; the choice is remembered per file and kept when the file changes on disk.
+- Sorting, filters, cell editing, Copy Value and Copy Path, Add Row (prefilled with a nested template) and Export CSV all work on the flattened columns. Toggling keeps the selection and the sort and filters whose columns are still there.
+- A table that would get more than 500 columns stays unflattened, with a warning.
+
 ## 0.13.0 — 2026-12-22
 
 - **Export a table as CSV.** **Export CSV…** in the toolbar (or **JSON Scope: Export Table as CSV** in the Command Palette) saves the rows the table shows, in its sort and with its filters, with its columns in order. A notification says how many rows were written and offers to open the file.
