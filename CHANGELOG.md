@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.13.0 — 2026-12-22
+
+- **Export a table as CSV.** **Export CSV…** in the toolbar (or **JSON Scope: Export Table as CSV** in the Command Palette) saves the rows the table shows, in its sort and with its filters, with its columns in order. A notification says how many rows were written and offers to open the file.
+- The CSV opens in Excel: UTF-8 with a BOM, standard quoting of commas, quotes and line breaks. Values are full, never cut; nested objects and arrays are written as JSON text, big numbers keep their digits, `null` is `null`, a missing key is empty and an empty string is `""`.
+- A text value that starts like a spreadsheet formula (`=`, `+`, `-`, `@`) gets a leading `'`, so Excel shows it instead of running it.
+- The file is written in the background: the view does not freeze on large tables.
+
 ## 0.12.0 — 2026-12-21
 
 - **One path bar.** The Tree view's breadcrumb and bottom bar are now one bar at the top: the selected path (click a part to go there), its type and size, and the Copy Path, Copy JS Path, Copy Value and Copy Key buttons.
